@@ -44,7 +44,7 @@ type SchoolPaginationItem = number | '…';
 					<label class="cms-field"><span class="cms-label">النوع *</span><select class="cms-select" [(ngModel)]="draft.type"><option value="" disabled>اختر النوع</option><option *ngFor="let category of categories" [value]="category">{{ category }}</option></select></label>
 					<label class="cms-field"><span class="cms-label">المعادلة *</span><select class="cms-select" [(ngModel)]="draft.program"><option *ngFor="let program of programOptions" [value]="program.value">{{ program.label }}</option></select></label>
 				</div>
-				<label class="cms-field"><span class="cms-label">رابط الصورة (اختياري)</span><input class="cms-input" [(ngModel)]="draft.logo" placeholder="/assets/schools/tech-school.png"><label class="cms-upload-btn">📤 {{ uploadingKey === 'draft' ? 'جاري الرفع...' : 'رفع صورة من الجهاز' }}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden (change)="uploadDraftImage($event)"></label></label>
+				<label class="cms-field"><span class="cms-label">رابط الصورة (اختياري)</span><input class="cms-input" [(ngModel)]="draft.logo" placeholder="/assets/schools/school-placeholder.svg"><label class="cms-upload-btn">📤 {{ uploadingKey === 'draft' ? 'جاري الرفع...' : 'رفع صورة من الجهاز' }}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden (change)="uploadDraftImage($event)"></label></label>
 			<button type="button" class="cms-button" (click)="addItem()">+ إضافة للمؤسسات</button>
 			<p class="cms-error" *ngIf="errorMessage">{{ errorMessage }}</p>
 			</div>
@@ -136,7 +136,7 @@ export class SchoolsFormComponent implements OnChanges {
 		if (!name) { this.errorMessage = 'اكتب اسم المدرسة أو المعهد أولًا.'; return; }
 		if (!this.draft.type) { this.errorMessage = 'اختار نوع المؤسسة أولًا.'; return; }
 		const nextId = this.items.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
-		this.items.push({ id: nextId, name, type: this.draft.type, category: this.draft.type, logo: this.draft.logo || '/assets/schools/tech-school.png', programs: this.programsFromSelection(this.draft.program || 'engineering') });
+		this.items.push({ id: nextId, name, type: this.draft.type, category: this.draft.type, logo: this.draft.logo || '/assets/schools/school-placeholder.svg', programs: this.programsFromSelection(this.draft.program || 'engineering') });
 		this.content.items = this.items;
 		this.errorMessage = '';
 		this.draft = this.emptyDraft();
@@ -260,5 +260,5 @@ export class SchoolsFormComponent implements OnChanges {
 	}
 
 	private programsFromSelection(value: 'engineering' | 'computers' | 'both'): Array<'engineering' | 'computers'> { return value === 'both' ? ['engineering', 'computers'] : [value]; }
-	private emptyDraft(): Partial<SchoolItem> & { program: 'engineering' } { return { name: '', type: this.categories[0], category: this.categories[0], logo: '/assets/schools/tech-school.png', program: 'engineering' }; }
+	private emptyDraft(): Partial<SchoolItem> & { program: 'engineering' } { return { name: '', type: this.categories[0], category: this.categories[0], logo: '/assets/schools/school-placeholder.svg', program: 'engineering' }; }
 }

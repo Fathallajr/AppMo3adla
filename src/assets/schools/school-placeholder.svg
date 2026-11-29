@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+  <title id="title">School placeholder</title>
+  <desc id="desc">Placeholder image for a school without a logo</desc>
+  <rect width="640" height="420" rx="28" fill="#eef3ff"/>
+  <path d="M126 188 320 82l194 106v28H126z" fill="#5268c9"/>
+  <path d="M164 216h312v112H164z" fill="#fff" stroke="#5268c9" stroke-width="10"/>
+  <path d="M204 328V232h48v96m72 0V232h48v96m72 0V232h48v96" fill="none" stroke="#5268c9" stroke-width="10"/>
+  <path d="M286 174h68v42h-68z" fill="#fff" stroke="#5268c9" stroke-width="8"/>
+  <text x="320" y="382" text-anchor="middle" fill="#5268c9" font-family="Arial, sans-serif" font-size="24" font-weight="700">SCHOOL</text>
+</svg>
