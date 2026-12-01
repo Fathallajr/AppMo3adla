@@ -8,7 +8,7 @@ import { CanonicalService } from '../../core/canonical.service';
 import { MonthlyContentService } from '../../core/services/monthly-content.service';
 import { displayProgramLabel } from '../../core/program-labels';
 import { CmsPageKey, cmsPageDefaults } from '../../core/cms-page.registry';
-import { Subscription, finalize, retry, timer } from 'rxjs';
+import { Subscription, defaultIfEmpty, finalize, firstValueFrom, retry, timeout, timer } from 'rxjs';
 
 interface ScheduleImage {
 	group: string;
@@ -216,11 +216,26 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, AfterViewInit
 	}
 
 	submitSubscriptionRequest(): void {
+		void this.submitSubscriptionRequestAfterStateRefresh();
+	}
+
+	private async submitSubscriptionRequestAfterStateRefresh(): Promise<void> {
 		this.studentFormSubmitted = true;
 		this.studentFormError = '';
-		if (this.studentFormSubmitting || this.isEnrollmentClosed) return;
+		if (this.studentFormSubmitting) return;
+		this.studentFormSubmitting = true;
+		// A page can remain open across the campaign closing time. Refresh the
+		// server-owned state before validating/submitting so the form never uses
+		// a stale "open" flag after a long pause or a laptop sleep.
+		await this.refreshSubscriptionState();
+		if (this.isEnrollmentClosed) {
+			this.studentFormError = this.enrollmentReopenMessage || 'التسجيل مغلق حاليًا.';
+			this.studentFormSubmitting = false;
+			return;
+		}
 		if (this.studentNameValidation || this.studentWhatsappValidation || this.studentParentWhatsappValidation || this.studentTelegramValidation || this.studentSupervisorValidation || this.studentGroupTypeValidation || this.studentPaymentRecipientValidation || this.studentTransferFromValidation || this.studentTransferAtValidation || this.studentSchoolValidation || this.studentPaymentReceiptValidation || this.studentIdentityCardValidation) {
 			this.studentFormError = 'من فضلك أكمل كل البيانات المطلوبة.';
+			this.studentFormSubmitting = false;
 			return;
 		}
 		const body = new FormData();
@@ -229,7 +244,6 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, AfterViewInit
 		body.append('transferAt', this.studentTransferAt); body.append('school', this.studentSchool.trim()); body.append('program', this.subscriptionProgramLabel);
 		if (this.studentPaymentReceipt) body.append('paymentReceipt', this.studentPaymentReceipt);
 		if (this.studentIdentityCard) body.append('identityCard', this.studentIdentityCard);
-		this.studentFormSubmitting = true;
 		this.http.post<{ success: boolean; requestId: string; request?: { referenceCode?: string }; message: string }>('/api/subscription-requests', body).pipe(
 			retry({
 				count: 1,
@@ -258,8 +272,29 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, AfterViewInit
 			error: error => {
 				const serverMessage = typeof error?.error === 'string' ? error.error : error?.error?.message;
 				this.studentFormError = serverMessage || 'تعذر تسجيل الطلب. حاول مرة أخرى.';
+				if (error?.status === 409 && /مغلق|انتهى|closed/i.test(String(serverMessage || ''))) {
+					this.isEnrollmentClosed = true;
+					this.enrollmentReopenMessage = 'انتهى وقت الاشتراك، وسيتم فتح التسجيل مع بداية فترة الاشتراك القادمة.';
+				}
 			}
 		});
+	}
+
+	private async refreshSubscriptionState(): Promise<void> {
+		if (typeof window === 'undefined') return;
+		const contentKey = this.getSubscriptionContentKey(window.location.pathname);
+		try {
+			const state = await firstValueFrom(
+				this.monthlyContent.loadPageState<any>(contentKey).pipe(
+					timeout({ each: 8000 }),
+					defaultIfEmpty(null)
+				)
+			);
+			if (state) this.applyLoadedState(state);
+		} catch {
+			// Keep the current form usable if a refresh is temporarily unavailable;
+			// the API remains the final source of truth during submission.
+		}
 	}
 
 	private scrollToRegistrationStepStart(): void {
@@ -327,11 +362,13 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, AfterViewInit
 
 		if (document.visibilityState === 'visible') {
 			this.shuffleVodafoneNumbers();
+			void this.refreshSubscriptionState();
 		}
 	};
 
 	private handleWindowFocus = () => {
 		this.shuffleVodafoneNumbers();
+		void this.refreshSubscriptionState();
 	};
 
 	private applyLoadedState(state: any): void {
