@@ -17,9 +17,10 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	private readonly router = inject(Router);
 	private readonly changeDetector = inject(ChangeDetectorRef);
 	from = this.daysAgo(29); to = this.today(); device = ''; loading = false; error = ''; summary: AnalyticsSummary | null = null;
+	private filtersInitialized = false;
 	readonly localDemoMode = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 	readonly pageSize = 5; performancePage = 1; recentSessionsPage = 1; adminSessionsPage = 1;
-	sidebarOpen = false; sidebarCollapsed = false; financeMenuOpen = false; adminUsername = this.auth.getUsername(); adminSessions: AdminActivitySession[] = []; expandedSessionId = ''; private refreshTimer?: ReturnType<typeof setInterval>;
+	sidebarOpen = false; sidebarCollapsed = false; financeMenuOpen = false; adminUsername = this.auth.getUsername(); adminSessions: AdminActivitySession[] = []; expandedSessionId = ''; selectedAdminSession: AdminActivitySession | null = null; loadingAdminSessionToken = ''; private refreshTimer?: ReturnType<typeof setInterval>;
 	selectedTrafficIndex = -1;
 	readonly sitePages = [
 		{ label: 'دفعة 2027 والعجلة', route: '/admin/batch-2027' }, { label: 'بوب‑أب الخصم', route: '/admin/launch-offer' },
@@ -35,7 +36,8 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	daysAgo(days: number): string { return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10); }
 	load(): void {
 		if (this.localDemoMode) { this.summary = this.demoSummary(); this.loading = false; this.error = ''; this.changeDetector.detectChanges(); return; }
-		this.restoreFilters(); this.normalizeDateRange(); this.saveFilters();
+		if (!this.filtersInitialized) { this.restoreFilters(); this.filtersInitialized = true; }
+		this.normalizeDateRange(); this.saveFilters();
 		this.performancePage = 1; this.recentSessionsPage = 1; this.adminSessionsPage = 1;
 		this.loading = true; this.error = '';
 		this.api.getAnalyticsSummary(this.from, this.to, this.device).subscribe({ next: result => { this.summary = { ...result, trafficOverTime: [...(result.trafficOverTime || [])].sort((a, b) => this.trafficDateValue(a.date) - this.trafficDateValue(b.date)) }; this.loading = false; this.loadAdminSessions(); this.changeDetector.detectChanges(); }, error: error => { this.error = error?.error?.message || 'تعذر تحميل تحليل الموقع.'; this.loading = false; this.changeDetector.detectChanges(); } });
@@ -46,7 +48,7 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 		return { from: '2026-10-01', to: '2026-10-31', sessions: 587, visitors: 421, pageViews: 1346, averageSessionDuration: 142, pagesPerSession: 2.29, leads: 47, conversionRate: 8.01, trafficOverTime, devices: [{ label: 'موبايل', value: 382 }, { label: 'كمبيوتر', value: 164 }, { label: 'تابلت', value: 41 }], countries: [{ label: 'EG', value: 522 }, { label: 'SA', value: 31 }, { label: 'AE', value: 18 }], regions: [{ label: 'Cairo', value: 287 }, { label: 'Giza', value: 146 }, { label: 'Alexandria', value: 79 }], referrers: [{ label: 'مباشر', value: 211 }, { label: 'Google', value: 164 }, { label: 'Facebook', value: 121 }], topPages: [{ path: '/', value: 312 }, { path: '/batch-2027', value: 184 }, { path: '/contact', value: 93 }, { path: '/faq', value: 71 }], performance: [{ path: '/', visitors: 241, sessions: 312, pageViews: 598, averageSessionDuration: 156, pagesPerSession: 1.92 }, { path: '/batch-2027', visitors: 142, sessions: 184, pageViews: 412, averageSessionDuration: 188, pagesPerSession: 2.24 }], leadsBySource: [{ label: 'مباشر', value: 18 }, { label: 'Facebook', value: 16 }, { label: 'Google', value: 9 }], leadsByMonth: [{ month: '2026-10', value: 47 }], recentSessions: [] };
 	}
 	saveFilters(): void { try { localStorage.setItem('momentix.site-analysis.filters', JSON.stringify({ from: this.from, to: this.to, device: this.device })); } catch { /* storage may be unavailable */ } }
-	restoreFilters(): void { try { const raw = localStorage.getItem('momentix.site-analysis.filters'); if (!raw) return; const saved = JSON.parse(raw); if (/^\d{4}-\d{2}-\d{2}$/.test(saved?.from || '')) this.from = saved.from; if (/^\d{4}-\d{2}-\d{2}$/.test(saved?.to || '')) this.to = saved.to; if (['', 'mobile', 'desktop', 'tablet', 'غير محدد'].includes(saved?.device)) this.device = saved.device; } catch { /* keep defaults */ } }
+	restoreFilters(): void { try { const raw = localStorage.getItem('momentix.site-analysis.filters'); if (!raw) return; const saved = JSON.parse(raw); if (/^\d{4}-\d{2}-\d{2}$/.test(saved?.from || '')) this.from = saved.from; this.to = this.today(); if (['', 'mobile', 'desktop', 'tablet', 'غير محدد'].includes(saved?.device)) this.device = saved.device; } catch { /* keep defaults */ } }
 	normalizeDateRange(): void {
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(this.from) || !/^\d{4}-\d{2}-\d{2}$/.test(this.to)) {
 			this.from = this.daysAgo(29); this.to = this.today(); return;
@@ -71,6 +73,13 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	recentSessionRows(): AnalyticsSummary['recentSessions'] { const rows = this.summary?.recentSessions || []; return rows.slice((this.recentSessionsPage - 1) * this.pageSize, this.recentSessionsPage * this.pageSize); }
 	toggleSessionGroup(id: string): void { this.expandedSessionId = this.expandedSessionId === id ? '' : id; }
 	adminSessionRows(): AdminActivitySession[] { return this.adminSessions.slice((this.adminSessionsPage - 1) * this.pageSize, this.adminSessionsPage * this.pageSize); }
+	openAdminSession(session: AdminActivitySession): void {
+		if (this.loadingAdminSessionToken === session.token) return;
+		if (this.selectedAdminSession?.token === session.token) { this.selectedAdminSession = null; return; }
+		this.loadingAdminSessionToken = session.token;
+		this.api.getAdminActivitySessionDetails(session.token).subscribe({ next: details => { this.selectedAdminSession = details; this.loadingAdminSessionToken = ''; this.changeDetector.detectChanges(); }, error: () => { this.loadingAdminSessionToken = ''; this.changeDetector.detectChanges(); } });
+	}
+	adminEventLabel(path: string, label: string): string { return label || path || 'صفحة إدارية'; }
 	setPerformancePage(page: number | '…'): void { if (page === '…') return; this.performancePage = Math.min(Math.max(page, 1), this.pageCount(this.summary?.performance.length || 0)); }
 	setRecentSessionsPage(page: number | '…'): void { if (page === '…') return; this.recentSessionsPage = Math.min(Math.max(page, 1), this.pageCount(this.summary?.recentSessions.length || 0)); }
 	setAdminSessionsPage(page: number | '…'): void { if (page === '…') return; this.adminSessionsPage = Math.min(Math.max(page, 1), this.pageCount(this.adminSessions.length)); }

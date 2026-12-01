@@ -473,6 +473,11 @@ async function requireAdmin(req, res, next) {
 			req.adminPermissions = permissions;
 		}
 		await database.getAnalyticsSummary.touchAdminActivity(token, req.adminUsername, req.adminRole);
+		if (req.path !== '/api/admin/analytics/admin-sessions' && !req.path.startsWith('/api/admin/analytics/admin-sessions/')) {
+			const kind = req.method === 'GET' ? 'page' : 'action';
+			const label = req.path.replace(/^\/api\/admin\/?/, '').replace(/[-_]/g, ' ').replace(/\//g, ' / ').trim() || 'admin';
+			void database.getAnalyticsSummary.recordAdminActivityEvent?.({ sessionToken: token, username: req.adminUsername, kind, method: req.method, path: req.path, label }).catch(() => undefined);
+		}
 		next();
 	} catch (error) {
 		next(error);
@@ -835,6 +840,25 @@ app.get('/api/admin/analytics/summary', requireAdmin, requirePermission('analyti
 
 app.get('/api/admin/analytics/admin-sessions', requireAdmin, requirePermission('analytics:read'), async (_req, res, next) => {
 	try { res.json({ data: await database.getAnalyticsSummary.listAdminActivitySessions(100) }); } catch (error) { next(error); }
+});
+
+app.get('/api/admin/analytics/admin-sessions/:token', requireAdmin, requirePermission('analytics:read'), async (req, res, next) => {
+	try {
+		const session = await database.getAnalyticsSummary.getAdminActivitySessionDetails(String(req.params.token || ''));
+		if (!session) return res.status(404).json({ message: 'جلسة الأدمن غير موجودة.' });
+		res.json(session);
+	} catch (error) { next(error); }
+});
+
+app.post('/api/admin/analytics/admin-sessions/events', requireAdmin, async (req, res, next) => {
+	try {
+		const path = String(req.body?.path || '').trim().slice(0, 240);
+		const label = String(req.body?.label || '').trim().slice(0, 160);
+		if (!path || !label) return res.status(400).json({ message: 'بيانات الصفحة غير مكتملة.' });
+		const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+		await database.getAnalyticsSummary.recordAdminActivityEvent({ sessionToken: token, username: req.adminUsername, kind: 'page', method: 'VIEW', path, label });
+		res.sendStatus(204);
+	} catch (error) { next(error); }
 });
 
 app.get('/api/admin/analytics/sessions/:id', requireAdmin, requirePermission('analytics:read'), async (req, res, next) => {

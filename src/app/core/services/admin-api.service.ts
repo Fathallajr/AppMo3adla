@@ -40,7 +40,8 @@ export interface AnalyticsSummary {
 	referrers: Array<{ label: string; value: number }>; topPages: Array<{ path: string; value: number }>; performance: Array<{ path: string; visitors: number; sessions: number; pageViews: number; averageSessionDuration: number; pagesPerSession: number }>; leadsBySource: Array<{ label: string; value: number }>; leadsByMonth: Array<{ month: string; value: number }>;
 	recentSessions: Array<{ id: string; device: string; browser: string; os: string; landingPath: string; referrer: string; pageViews: number; durationSeconds: number; lastSeen: string; sessionCount: number; sessions: Array<{ id: string; startedAt: string; lastSeen: string; landingPath: string; pageViews: number; durationSeconds: number }> }>;
 }
-export interface AdminActivitySession { token: string; username: string; role: string; loginAt: string; lastSeen: string; logoutAt?: string | null; }
+export interface AdminActivityEvent { id: string; kind: 'page' | 'action' | string; method: string; path: string; label: string; createdAt: string; durationSeconds: number; }
+export interface AdminActivitySession { token: string; username: string; role: string; loginAt: string; lastSeen: string; logoutAt?: string | null; events?: AdminActivityEvent[]; }
 export interface AnalyticsSessionDetails { id: string; visitorId: string; firstSeen: string; lastSeen: string; startedAt: string; endedAt?: string | null; ipAddress: string; ipHash: string; country: string; region: string; city: string; device: string; browser: string; os: string; referrer: string; landingPath: string; acquisitionSource: string; acquisitionMedium: string; acquisitionCampaign: string; userAgent: string; pageViews: number; durationSeconds: number; pageViewsDetails: Array<{ id: string; path: string; title: string; component: string; enteredAt: string; exitedAt?: string | null; activeSeconds: number; createdAt: string }>; }
 
 @Injectable({ providedIn: 'root' })
@@ -51,6 +52,8 @@ export class AdminApiService {
 	getSummary(): Observable<DashboardSummary> { return this.http.get<DashboardSummary>(`${this.base}/admin/dashboard/summary`); }
 	getAnalyticsSummary(from: string, to: string, device = ''): Observable<AnalyticsSummary> { let params = new HttpParams().set('from', from).set('to', to); if (device) params = params.set('device', device); return this.http.get<AnalyticsSummary>(`${this.base}/admin/analytics/summary`, { params }).pipe(timeout({ first: 10000 })); }
 	getAdminActivitySessions(): Observable<{ data: AdminActivitySession[] }> { return this.http.get<{ data: AdminActivitySession[] }>(`${this.base}/admin/analytics/admin-sessions`).pipe(timeout({ first: 10000 })); }
+	getAdminActivitySessionDetails(token: string): Observable<AdminActivitySession> { return this.http.get<AdminActivitySession>(`${this.base}/admin/analytics/admin-sessions/${encodeURIComponent(token)}`).pipe(timeout({ first: 10000 })); }
+	recordAdminPageView(path: string, label: string): Observable<void> { return this.http.post<void>(`${this.base}/admin/analytics/admin-sessions/events`, { path, label }).pipe(timeout({ first: 5000 })); }
 	getAnalyticsSessionDetails(id: string): Observable<any> { return this.http.get<any>(`${this.base}/admin/analytics/sessions/${encodeURIComponent(id)}`).pipe(timeout({ first: 10000 })); }
 	getSiteMode(): Observable<SiteMode> { return this.http.get<SiteMode>(`${this.base}/admin/site-mode`); }
 	setSiteMaintenance(maintenance: boolean): Observable<SiteMode> { return this.http.patch<SiteMode>(`${this.base}/admin/site-mode`, { maintenance }); }

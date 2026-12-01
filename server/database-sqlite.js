@@ -115,6 +115,12 @@ db.exec(`
     token TEXT PRIMARY KEY, username TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'admin',
     login_at TEXT NOT NULL, last_seen TEXT NOT NULL, logout_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS admin_activity_events (
+    id TEXT PRIMARY KEY, session_token TEXT NOT NULL, username TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'request', method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS admin_activity_events_session_idx ON admin_activity_events(session_token, created_at);
   CREATE TABLE IF NOT EXISTS admin_users (
     username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, password_salt TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'editor', permissions TEXT NOT NULL DEFAULT '[]',
@@ -425,6 +431,13 @@ function endAdminActivitiesForUsername(username) { if (!username) return; db.pre
 function getAdminActivitySession(token) { return db.prepare('SELECT token,username,role,login_at AS loginAt,last_seen AS lastSeen,logout_at AS logoutAt FROM admin_activity_sessions WHERE token = ?').get(token) || null; }
 function closeStaleAdminActivitySessions(idleMs = 5 * 60 * 1000) { const now = Date.now(); const cutoff = new Date(now - Math.max(Number(idleMs) || 0, 0)).toISOString(); db.prepare('UPDATE admin_activity_sessions SET logout_at = COALESCE(logout_at, ?) WHERE logout_at IS NULL AND last_seen < ?').run(new Date(now).toISOString(), cutoff); }
 function listAdminActivitySessions(limit = 100) { closeStaleAdminActivitySessions(); return db.prepare('SELECT token,username,role,login_at AS loginAt,last_seen AS lastSeen,logout_at AS logoutAt FROM admin_activity_sessions ORDER BY login_at DESC LIMIT ?').all(Math.min(Math.max(Number(limit) || 100, 1), 200)); }
+function recordAdminActivityEvent(event) { db.prepare('INSERT INTO admin_activity_events(id,session_token,username,kind,method,path,label,created_at) VALUES (?,?,?,?,?,?,?,?)').run(event.id || crypto.randomUUID(), event.sessionToken, event.username || '', event.kind || 'request', event.method || '', event.path || '', event.label || event.path || '', event.createdAt || new Date().toISOString()); }
+function getAdminActivitySessionDetails(token) {
+	const session = getAdminActivitySession(token);
+	if (!session) return null;
+	const events = db.prepare('SELECT id,kind,method,path,label,created_at AS createdAt FROM admin_activity_events WHERE session_token = ? ORDER BY created_at ASC').all(token);
+	return { ...session, events: events.map((event, index) => ({ ...event, durationSeconds: index < events.length - 1 ? Math.max(0, Math.min(3600, Math.round((Date.parse(events[index + 1].createdAt) - Date.parse(event.createdAt)) / 1000))) : 0 })) };
+}
 function getAnalyticsSessionDetails(id) {
 	const session = db.prepare('SELECT id,visitor_id AS visitorId,first_seen AS firstSeen,last_seen AS lastSeen,started_at AS startedAt,ended_at AS endedAt,ip_address AS ipAddress,ip_hash AS ipHash,country,region,city,device,browser,os,referrer,landing_path AS landingPath,acquisition_source AS acquisitionSource,acquisition_medium AS acquisitionMedium,acquisition_campaign AS acquisitionCampaign,user_agent AS userAgent,page_views AS pageViews,duration_seconds AS durationSeconds FROM analytics_sessions WHERE id = ?').get(id);
 	if (!session) return null;
@@ -803,6 +816,8 @@ getAnalyticsSummary.endAdminActivitiesForUsername = endAdminActivitiesForUsernam
 getAnalyticsSummary.getAdminActivitySession = getAdminActivitySession;
 getAnalyticsSummary.closeStaleAdminActivitySessions = closeStaleAdminActivitySessions;
 getAnalyticsSummary.listAdminActivitySessions = listAdminActivitySessions;
+getAnalyticsSummary.recordAdminActivityEvent = recordAdminActivityEvent;
+getAnalyticsSummary.getAdminActivitySessionDetails = getAdminActivitySessionDetails;
 getAnalyticsSummary.getAnalyticsSessionDetails = getAnalyticsSessionDetails;
 
 module.exports = { readStore, writeStore, savePage, updateEmployeeProfile, createEmployeeWithAccount, createLead, getLead, updateLead, createAuditLog, deleteLead, listCustomers, getCustomer, createCustomer, updateCustomer, deleteCustomer, findCustomerByPhone, readWheelState, writeWheelState, createWheelClaim, findWheelClaimByPhone, listWheelClaims, updateWheelClaim, deleteWheelClaim, countWheelClaims, createFreeCodeRequest, findFreeCodeRequestByPhone, listFreeCodeRequests, listFreeCodeRequestsPage, countFreeCodeRequests, getFreeCodeCampaign, listFreeCodeCampaigns, getActiveFreeCodeCampaign, updateFreeCodeCampaign, importFreeCodeInventory, getFreeCodeInventory, getFreeCodeInventoryStats, listSubscriptionCampaigns, getActiveSubscriptionCampaign, createSubscriptionCampaign, updateSubscriptionCampaign, deleteSubscriptionCampaign, importSubscriptionCodes, getSubscriptionInventory, getSubscriptionInventoryStats, createSubscriptionRequest, getSubscriptionRequest, listSubscriptionRequestsPage, countSubscriptionRequests, listSubscriptionRequestAmountRows, findSubscriptionRequestByContact, updateSubscriptionRequest, deleteSubscriptionRequest, issueSubscriptionCode, readSubscriptionDocument, writeAsset, readAsset, createAdminSession, getAdminSession, deleteAdminSession, deleteAdminSessionsForUsername, findAdminUser, listAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser, getMetadata, setMetadata, createFeedback, listFeedback, getFeedback, updateFeedback, updateFeedbackBatch, setMissingFeedbackBatch, listPublishedFeedback, listFinanceAccounts, listFinanceTransactions, createFinanceTransaction, updateFinanceTransaction, voidFinanceTransaction, listFinanceLoans, createFinanceLoan, repayFinanceLoan, cancelFinanceLoan, listFinancePayrollPayments, resetFinancePayrollPayment, createFinancePayrollPayment, listFinanceAuditLogs, getFinanceSummary, approveFinancePayroll, recordAnalyticsHit, getAnalyticsSummary, databaseFile };

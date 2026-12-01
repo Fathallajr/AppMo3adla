@@ -90,6 +90,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	subscriptionMenuOpen = false;
 	engagementMenuOpen = false;
 	activeView: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms' = 'leads';
+	private trackedAdminView = '';
 	dashboard: DashboardSummary | null = {
 		totalLeads: 0,
 		todayLeads: 0,
@@ -478,7 +479,17 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (this.activeView === 'finance' || this.activeView === 'finance-payroll' || this.activeView === 'finance-studio' || this.activeView === 'finance-application' || (this.activeView === 'cms' && pageKey === 'employees')) this.financeMenuOpen = true;
 		if (this.activeView === 'subscription-requests' || this.activeView === 'subscription-codes') this.subscriptionMenuOpen = true;
 		if (!isCmsNavigation && this.activeView === 'cms') this.loadPage(pageKey);
+		this.trackAdminPage(pageKey);
 		this.routeStateReady = true;
+	}
+
+	private trackAdminPage(pageKey = ''): void {
+		const key = this.activeView === 'cms' ? `cms:${pageKey || this.selectedPageKey}` : this.activeView;
+		if (!key || key === this.trackedAdminView) return;
+		this.trackedAdminView = key;
+		const labels: Record<string, string> = { overview: 'الرئيسية', leads: 'الليدز', customers: 'العملاء', feedback: 'آراء الطلاب', programs: 'البرامج', wheel: 'العجلة', 'free-codes': 'الأكواد المجانية', 'subscription-requests': 'طلبات الاشتراك', 'subscription-codes': 'أكواد الاشتراك', admins: 'حسابات الأدمن', analytics: 'تحليل الموقع', finance: 'الحسابات والرواتب', 'finance-payroll': 'الرواتب', 'finance-studio': 'حسابات الاستوديو', 'finance-application': 'حسابات التطبيق' };
+		const label = this.activeView === 'cms' ? `صفحة ${pageKey || this.selectedPageKey}` : labels[this.activeView] || this.activeView;
+		void this.adminApi.recordAdminPageView(`/admin${this.activeView === 'cms' ? `/${pageKey || this.selectedPageKey}` : `?view=${this.activeView}`}`, label).subscribe({ error: () => undefined });
 	}
 
 	loadSiteMode(): void {
