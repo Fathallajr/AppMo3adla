@@ -35,7 +35,7 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	today(): string { return new Date().toISOString().slice(0, 10); }
 	daysAgo(days: number): string { return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10); }
 	load(): void {
-		if (this.localDemoMode) { this.summary = this.demoSummary(); this.loading = false; this.error = ''; this.changeDetector.detectChanges(); return; }
+		if (this.localDemoMode) { this.summary = this.demoSummary(); this.loading = false; this.error = ''; this.loadAdminSessions(); this.changeDetector.detectChanges(); return; }
 		if (!this.filtersInitialized) { this.restoreFilters(); this.filtersInitialized = true; }
 		this.normalizeDateRange(); this.saveFilters();
 		this.performancePage = 1; this.recentSessionsPage = 1; this.adminSessionsPage = 1;
