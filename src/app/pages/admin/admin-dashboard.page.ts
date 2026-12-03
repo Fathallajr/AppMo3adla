@@ -220,6 +220,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	feedbackPageNumbers: PaginationItem[] = [1];
 	feedbackTotal = 0;
 	readonly expandedFeedbackIds = new Set<string>();
+	readonly expandedSubscriptionSchoolIds = new Set<string>();
 	feedbackSearch = '';
 	feedbackStatus = '';
 	readonly feedbackStatuses: Feedback['status'][] = ['new', 'reviewed', 'published', 'archived'];
@@ -706,6 +707,10 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		else this.expandedFeedbackIds.add(id);
 	}
 	formatFeedbackStatus(status?: string): string { return this.feedbackStatusLabels[status || ''] || status || 'غير محدد'; }
+	subscriptionSchoolPreview(school: string): string { return (school || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).join(' '); }
+	isLongSubscriptionSchool(school: string): boolean { return (school || '').trim().split(/\s+/).filter(Boolean).length > 3; }
+	isSubscriptionSchoolExpanded(id: string): boolean { return this.expandedSubscriptionSchoolIds.has(id); }
+	toggleSubscriptionSchool(id: string): void { if (this.expandedSubscriptionSchoolIds.has(id)) this.expandedSubscriptionSchoolIds.delete(id); else this.expandedSubscriptionSchoolIds.add(id); }
 
 	loadOverview(force = false): void {
 		if ((this.isLoadingOverview && !force) || (this.overviewLoaded && !force)) return;
