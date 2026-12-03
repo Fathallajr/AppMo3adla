@@ -194,7 +194,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	subscriptionPage = 1; subscriptionPages = 1; subscriptionPageNumbers: PaginationItem[] = [1]; subscriptionTotal = 0; isLoadingSubscriptionRequests = false; isSavingSubscription = false;
 	subscriptionKnownGroupTypes: string[] = [];
 	private subscriptionSearchTimer?: ReturnType<typeof setTimeout>;
-	subscriptionPendingIssue: SubscriptionRequest | null = null; subscriptionIssueDraft = ''; subscriptionPendingView: SubscriptionRequest | null = null; subscriptionPendingNote: SubscriptionRequest | null = null; subscriptionPendingDelete: SubscriptionRequest | null = null; subscriptionNoteDraft = ''; isSavingSubscriptionNote = false; private subscriptionNotePreviousOverflow = ''; subscriptionPendingEdit: SubscriptionRequest | null = null; subscriptionEditDraft: SubscriptionRequestEditDraft = { program: '', name: '', whatsapp: '', telegram: '', supervisor: '', groupType: '', paymentRecipient: '', transferFrom: '', transferAt: '', school: '' }; isSavingSubscriptionEdit = false; private subscriptionEditPreviousOverflow = ''; subscriptionIssueMessageSelections: string[] = [];
+	subscriptionPendingIssue: SubscriptionRequest | null = null; subscriptionIssueDraft = ''; subscriptionPendingView: SubscriptionRequest | null = null; subscriptionPendingNote: SubscriptionRequest | null = null; subscriptionPendingDelete: SubscriptionRequest | null = null; subscriptionSchoolPopupText: string | null = null; subscriptionNoteDraft = ''; isSavingSubscriptionNote = false; private subscriptionNotePreviousOverflow = ''; subscriptionPendingEdit: SubscriptionRequest | null = null; subscriptionEditDraft: SubscriptionRequestEditDraft = { program: '', name: '', whatsapp: '', telegram: '', supervisor: '', groupType: '', paymentRecipient: '', transferFrom: '', transferAt: '', school: '' }; isSavingSubscriptionEdit = false; private subscriptionEditPreviousOverflow = ''; subscriptionIssueMessageSelections: string[] = [];
 	subscriptionEditValidationError = '';
 	subscriptionEditPhoneTouched: Record<'whatsapp' | 'telegram' | 'paymentRecipient' | 'transferFrom', boolean> = { whatsapp: false, telegram: false, paymentRecipient: false, transferFrom: false };
 	readonly subscriptionIssueMessageOptions = [
@@ -1663,8 +1663,11 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	openSubscriptionWhatsapp(item: SubscriptionRequest, heading: string, rawMessage = false): void { window.open(this.getSubscriptionWhatsappUrl(item, heading, false, rawMessage), '_blank', 'noopener,noreferrer'); }
 	openSubscriptionView(item: SubscriptionRequest): void { this.subscriptionViewPreviousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; this.subscriptionPendingView = item; for (const kind of ['payment_receipt', 'identity_card']) { const key = `${item.id}:${kind}`; this.adminApi.getSubscriptionDocument(item.id, kind).subscribe({ next: blob => { const old = this.subscriptionDocumentPreviewUrls[key]; if (old) URL.revokeObjectURL(old); this.subscriptionDocumentPreviewUrls[key] = URL.createObjectURL(blob); this.refreshView(); }, error: err => this.handleApiError(err) }); } }
 	closeSubscriptionView(): void { document.body.style.overflow = this.subscriptionViewPreviousOverflow; this.subscriptionViewPreviousOverflow = ''; this.subscriptionPendingView = null; this.refreshView(); }
+	openSubscriptionSchoolPopup(school: string): void { this.subscriptionSchoolPopupText = school || ''; document.body.style.overflow = 'hidden'; this.refreshView(); }
+	closeSubscriptionSchoolPopup(): void { this.subscriptionSchoolPopupText = null; document.body.style.overflow = ''; this.refreshView(); }
 	@HostListener('document:keydown.escape')
 	closeSubscriptionPopupsOnEscape(): void {
+		if (this.subscriptionSchoolPopupText !== null) return this.closeSubscriptionSchoolPopup();
 		if (this.subscriptionDocumentModal || this.subscriptionDocumentLoading) return this.closeSubscriptionDocument();
 		if (this.subscriptionPendingView) return this.closeSubscriptionView();
 		if (this.subscriptionPendingEdit) return this.closeSubscriptionEdit();

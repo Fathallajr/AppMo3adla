@@ -135,6 +135,8 @@ tbody tr:hover { background:#faf9ff; }
 .feedback-more-btn:hover { background:#e5dfff; }
 .subscription-school-cell { max-width:220px; white-space:normal!important; line-height:1.6; }
 .subscription-school-more-btn { margin-inline-start:4px; }
+.subscription-school-popup { max-width:520px; width:min(92vw,520px); }
+.subscription-school-popup__text { margin:18px 0 4px; padding:14px 16px; border-radius:12px; color:#394761; background:#f7f8fc; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; }
 .admin-sidebar { padding:16px 12px; }
 .admin-sidebar .page-list .page-item--active { color:#fff; background:linear-gradient(90deg,#6d4aff,#5b43c9); border-color:transparent; box-shadow:0 8px 18px #6d4aff35; }
 .admin-sidebar .page-list .page-item:hover:not(.page-item--active) { color:#fff; background:#344267; border-color:#ffffff19; }
