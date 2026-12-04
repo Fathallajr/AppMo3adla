@@ -751,6 +751,8 @@ main.app-page-shell.route-home {
 .subscription-editor-main > .cms-section:not(.cms-section--collapsible) { border-top:3px solid #7455ef; }
 .subscription-editor-main > .cms-section--collapsible > .cms-section-title { font-size:.86rem !important; }
 .subscription-editor-main > .cms-section--collapsible[open] > .cms-section-title { box-shadow:0 7px 16px rgba(47,55,103,.14); }
+.subscription-editor-main > .cms-section--collapsible { padding:1.25rem !important; }
+.subscription-editor-main > .cms-section--collapsible > :not(summary) { margin-inline:0 !important; }
 .subscription-editor-main .cms-subsection { background:#f8f9fd; }
 @media (max-width: 900px) { .subscription-editor-layout { grid-template-columns:1fr; } .subscription-editor-sidebar { position:static; display:grid; grid-template-columns:repeat(2,1fr); gap:.2rem; } .subscription-editor-sidebar__title,.subscription-editor-tip { grid-column:1/-1; } }
 @media (max-width: 700px) { .subscription-editor-hero { align-items:flex-start; flex-wrap:wrap; padding:1rem; } .subscription-editor-hero__copy { flex-basis:calc(100% - 68px); } .subscription-editor-status { margin-inline-start:68px; } .subscription-editor-layout { padding:.65rem; } .subscription-editor-main { display:flex; flex-direction:column; } }

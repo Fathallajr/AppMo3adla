@@ -24,7 +24,6 @@
 		</aside>
 		<main class="subscription-editor-main">
 	<details *ngIf="activeSection === 'status'" open class="cms-section cms-section--collapsible">
-		<summary class="cms-section-title">حالة الاشتراك</summary>
 		<div class="cms-toggle-wrap" style="margin-bottom:0.75rem">
 			<label class="cms-switch">
 				<input type="checkbox" [(ngModel)]="data.isEnrollmentClosed" />
@@ -52,7 +51,6 @@
 	</details>
 
 	<details *ngIf="activeSection === 'details'" open class="cms-section cms-section--collapsible">
-		<summary class="cms-section-title">تفاصيل الاشتراك</summary>
 		<div class="cms-row">
 			<div class="cms-field">
 				<label class="cms-label">عنوان الشهر في الهيرو</label>
@@ -91,7 +89,6 @@
 	</details>
 
 	<details *ngIf="activeSection === 'video'" open class="cms-section cms-section--collapsible">
-		<summary class="cms-section-title">فيديو تفاصيل الاشتراك</summary>
 		<div class="cms-field" style="margin-bottom:0">
 			<label class="cms-label">رابط فيديو YouTube</label>
 			<input class="cms-input" [(ngModel)]="data.subscriptionDetails.videoUrl" placeholder="https://youtu.be/... أو https://www.youtube.com/watch?v=..." dir="ltr" />
@@ -100,7 +97,6 @@
 	</details>
 
 	<details *ngIf="activeSection === 'schedule'" open class="cms-section cms-section--collapsible cms-section--schedule">
-		<summary class="cms-section-title">جدول الاشتراك</summary>
 		<div class="cms-help" *ngIf="uploadError" style="color:#b42318; margin-bottom:0.75rem">{{ uploadError }}</div>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let img of data.subscriptionDetails.scheduleImages; let i = index">
@@ -137,7 +133,6 @@
 	</details>
 
 	<details *ngIf="activeSection === 'vodafone'" open class="cms-section cms-section--collapsible cms-section--vodafone">
-		<summary class="cms-section-title">أرقام فودافون كاش ({{ data.subscriptionDetails.vodafoneNumbers.length }})</summary>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let w of data.subscriptionDetails.vodafoneNumbers; let i = index">
 				<div style="flex:1">
@@ -160,7 +155,6 @@
 	</details>
 
 	<details *ngIf="activeSection === 'features'" open class="cms-section cms-section--collapsible">
-		<summary class="cms-section-title">مميزات الاشتراك</summary>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let f of data.subscriptionDetails.features; let i = index">
 				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.features[i]" placeholder="ميزة..." style="flex:1" />
