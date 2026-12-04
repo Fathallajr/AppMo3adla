@@ -648,3 +648,59 @@ main.app-page-shell.route-home {
 .finance-page.payroll-employee .payroll-strip .payroll-period-fields{display:flex!important;align-items:flex-end!important;gap:8px!important}
 .finance-page.payroll-employee .payroll-strip .payroll-period-fields select{display:block!important;visibility:visible!important;opacity:1!important;min-width:118px!important}
 .finance-page.payroll-employee .payroll-strip>span:nth-of-type(2){display:none!important}
+/* Subscription editor redesign: keep this global so the lazy admin form receives the visual system immediately. */
+.cms-form.subscription-cms-form {
+	display: grid !important;
+	grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+	gap: 1rem !important;
+	padding: 1.25rem !important;
+	border: 1px solid #dce2f0 !important;
+	border-radius: 28px !important;
+	background: linear-gradient(145deg, #eef1fa, #f8f9fd) !important;
+}
+.cms-form.subscription-cms-form::before {
+	content: 'إدارة صفحة الاشتراك';
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	min-height: 72px;
+	padding: 0 1.5rem;
+	border-radius: 20px;
+	color: #fff;
+	background: linear-gradient(115deg, #101d38, #263b67 52%, #6b4ce8);
+	box-shadow: 0 16px 28px rgba(28, 42, 78, .2);
+	font-size: 1.2rem;
+	font-weight: 950;
+}
+.cms-form.subscription-cms-form > .cms-section {
+	min-width: 0;
+	position: relative;
+	border: 1px solid #e5e9f3;
+	border-radius: 20px;
+	background: linear-gradient(145deg, #fff, #fbfcff);
+	box-shadow: 0 10px 26px rgba(36, 47, 85, .08);
+}
+.cms-form.subscription-cms-form > .cms-section--schedule,
+.cms-form.subscription-cms-form > .cms-section--vodafone,
+.cms-form.subscription-cms-form > .cms-section--collapsible[open] { grid-column: 1 / -1; }
+.cms-form.subscription-cms-form > .cms-section--collapsible { padding: 0 !important; overflow: hidden; }
+.cms-form.subscription-cms-form > .cms-section--collapsible > .cms-section-title {
+	display: flex;
+	align-items: center;
+	gap: .7rem;
+	margin: 0 !important;
+	padding: 1.05rem 1.25rem !important;
+	border: 0 !important;
+	border-radius: 17px !important;
+	color: #fff !important;
+	background: linear-gradient(110deg, #172642, #3d3b87 58%, #694ce8) !important;
+	box-shadow: 0 10px 20px rgba(32, 42, 78, .18);
+	cursor: pointer;
+}
+.cms-form.subscription-cms-form > .cms-section--collapsible > .cms-section-title::before { content: '✦'; color: #fff; background: rgba(255,255,255,.12); }
+.cms-form.subscription-cms-form > .cms-section--collapsible > .cms-section-title::after { content: '⌄'; margin-inline-start: auto; color: #fff; }
+.cms-form.subscription-cms-form > .cms-section--collapsible[open] > .cms-section-title { background: linear-gradient(110deg, #2b3c68, #5b43c9) !important; }
+@media (max-width: 700px) {
+	.cms-form.subscription-cms-form { display: flex !important; padding: .65rem !important; border-radius: 18px !important; }
+	.cms-form.subscription-cms-form::before { min-height: 60px; padding: 0 1rem; font-size: 1rem; }
+}
