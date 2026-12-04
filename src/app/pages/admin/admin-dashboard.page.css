@@ -62,6 +62,7 @@
 .data-panel h3::before { content:''; width:7px; height:7px; border-radius:50%; background:#6d4aff; box-shadow:0 0 0 4px #6d4aff18; }
 tbody tr { transition:background .15s ease, box-shadow .15s ease; }
 tbody tr:hover { background:#e9e1ff; box-shadow:inset -4px 0 #5b43c9; }
+tbody tr:hover > td { background:#e9e1ff !important; }
 .filters input,.filters select,.program-editor input,.program-editor select { min-width:150px; }
 .program-editor { background:linear-gradient(135deg,#fbfaff,#f8f9fd); border-style:solid; }
 .program-editor label { display:flex; align-items:center; gap:7px; min-height:40px; padding:0 4px; }
@@ -133,7 +134,8 @@ tbody tr:hover { background:#e9e1ff; box-shadow:inset -4px 0 #5b43c9; }
 .feedback-message-cell { min-width:240px; max-width:360px; white-space:normal!important; line-height:1.7; }
 .feedback-more-btn { display:inline-block; margin-inline-start:8px; padding:2px 7px; border:0; border-radius:6px; color:#6546dd; background:#f0edff; font:inherit; font-size:11px; font-weight:900; cursor:pointer; }
 .feedback-more-btn:hover { background:#e5dfff; }
-.subscription-admin-view table tbody tr:hover { background:#e9e1ff; box-shadow:inset -4px 0 #5b43c9; }
+.subscription-admin-view table tbody tr:hover { background:#e9e1ff !important; box-shadow:inset -4px 0 #5b43c9; }
+.subscription-admin-view table tbody tr:hover > td { background:#e9e1ff !important; }
 .subscription-school-cell { max-width:220px; white-space:nowrap!important; line-height:1.6; vertical-align:middle; }
 .subscription-school-cell > span { display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
 .subscription-school-more-btn { margin-inline-start:4px; white-space:nowrap; vertical-align:middle; }
