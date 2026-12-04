@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AdminActivitySession, AnalyticsSummary, AdminApiService } from '../../core/services/admin-api.service';
+import { AdminActivityEvent, AdminActivitySession, AnalyticsSummary, AdminApiService } from '../../core/services/admin-api.service';
 import { AdminAuthService } from '../../core/services/admin-auth.service';
 import { Router } from '@angular/router';
 import * as ExcelJS from 'exceljs';
@@ -73,13 +73,28 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	recentSessionRows(): AnalyticsSummary['recentSessions'] { const rows = this.summary?.recentSessions || []; return rows.slice((this.recentSessionsPage - 1) * this.pageSize, this.recentSessionsPage * this.pageSize); }
 	toggleSessionGroup(id: string): void { this.expandedSessionId = this.expandedSessionId === id ? '' : id; }
 	adminSessionRows(): AdminActivitySession[] { return this.adminSessions.slice((this.adminSessionsPage - 1) * this.pageSize, this.adminSessionsPage * this.pageSize); }
+	adminSessionEvents(session: AdminActivitySession | null): AdminActivityEvent[] { return (session?.events || []).filter(event => event.kind === 'page' && !String(event.path || '').startsWith('/api/')); }
 	openAdminSession(session: AdminActivitySession): void {
 		if (this.loadingAdminSessionToken === session.token) return;
 		if (this.selectedAdminSession?.token === session.token) { this.selectedAdminSession = null; return; }
 		this.loadingAdminSessionToken = session.token;
 		this.api.getAdminActivitySessionDetails(session.token).subscribe({ next: details => { this.selectedAdminSession = details; this.loadingAdminSessionToken = ''; this.changeDetector.detectChanges(); }, error: () => { this.loadingAdminSessionToken = ''; this.changeDetector.detectChanges(); } });
 	}
-	adminEventLabel(path: string, label: string): string { return label || path || 'صفحة إدارية'; }
+	adminEventLabel(path: string, label: string): string {
+		const rawPath = String(path || '').trim();
+		const normalized = rawPath.replace(/\/$/, '') || '/';
+		const view = new URLSearchParams(rawPath.split('?')[1] || '').get('view') || '';
+		const adminLabels: Record<string, string> = {
+			overview: 'الرئيسية', leads: 'الليدز', customers: 'العملاء', wheel: 'نتائج العجلة', 'free-codes': 'طلبات الأكواد المجانية',
+			'subscription-requests': 'طلبات الاشتراك', 'subscription-codes': 'أكواد الاشتراك', feedback: 'آراء الطلاب', analytics: 'تحليل الموقع',
+			finance: 'الحسابات والمصروفات', 'finance-payroll': 'كشف الرواتب', 'finance-studio': 'حسابات الاستوديو', 'finance-application': 'حسابات الأبلكيشن'
+		};
+		if (view && adminLabels[view]) return adminLabels[view];
+		if (normalized === '/admin') return 'الرئيسية';
+		const adminPage = this.sitePages.find(item => item.route === normalized);
+		if (adminPage) return adminPage.label;
+		return label || rawPath || 'صفحة إدارية';
+	}
 	setPerformancePage(page: number | '…'): void { if (page === '…') return; this.performancePage = Math.min(Math.max(page, 1), this.pageCount(this.summary?.performance.length || 0)); }
 	setRecentSessionsPage(page: number | '…'): void { if (page === '…') return; this.recentSessionsPage = Math.min(Math.max(page, 1), this.pageCount(this.summary?.recentSessions.length || 0)); }
 	setAdminSessionsPage(page: number | '…'): void { if (page === '…') return; this.adminSessionsPage = Math.min(Math.max(page, 1), this.pageCount(this.adminSessions.length)); }
