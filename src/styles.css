@@ -704,3 +704,50 @@ main.app-page-shell.route-home {
 	.cms-form.subscription-cms-form { display: flex !important; padding: .65rem !important; border-radius: 18px !important; }
 	.cms-form.subscription-cms-form::before { min-height: 60px; padding: 0 1rem; font-size: 1rem; }
 }
+
+/* Second pass: the editor is a workspace, not a stack of anonymous forms. */
+.cms-form.subscription-cms-form {
+	display: block !important;
+	padding: 0 !important;
+	border: 0 !important;
+	border-radius: 28px !important;
+	background: #f4f6fb !important;
+	overflow: hidden;
+}
+.cms-form.subscription-cms-form::before { content: none !important; }
+.subscription-editor-hero {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	padding: 1.45rem 1.6rem;
+	color: #fff;
+	background: radial-gradient(circle at 8% 0%, #40558b 0, transparent 32%), linear-gradient(120deg, #101a31 0%, #1b2e53 55%, #6144d7 100%);
+}
+.subscription-editor-hero__icon { display:grid; place-items:center; width:52px; height:52px; flex:0 0 52px; border:1px solid rgba(255,255,255,.24); border-radius:17px; color:#d9d0ff; background:rgba(255,255,255,.1); font-size:1.5rem; }
+.subscription-editor-hero__copy { min-width:0; flex:1; }
+.subscription-editor-eyebrow { display:block; margin-bottom:.35rem; color:#c8baff; font-size:.62rem; font-weight:950; letter-spacing:1.5px; }
+.subscription-editor-hero h2 { margin:0; color:#fff; font-size:1.35rem; font-weight:950; }
+.subscription-editor-hero p { margin:.3rem 0 0; color:#d4dcf1; font-size:.78rem; }
+.subscription-editor-status { display:flex; align-items:center; gap:.5rem; padding:.6rem .8rem; border:1px solid rgba(137,255,203,.25); border-radius:999px; color:#baffdc; background:rgba(36,202,124,.13); font-size:.72rem; font-weight:900; white-space:nowrap; }
+.subscription-editor-status.is-closed { border-color:rgba(255,160,175,.3); color:#ffd0d8; background:rgba(222,76,101,.15); }
+.subscription-editor-status__dot { width:8px; height:8px; border-radius:50%; background:#42e89b; box-shadow:0 0 0 4px rgba(66,232,155,.15); }
+.is-closed .subscription-editor-status__dot { background:#ff7188; box-shadow:0 0 0 4px rgba(255,113,136,.15); }
+.subscription-editor-layout { display:grid; grid-template-columns:208px minmax(0,1fr); align-items:start; gap:1rem; padding:1rem; }
+.subscription-editor-sidebar { position:sticky; top:1rem; padding:.85rem; border:1px solid #e2e7f1; border-radius:20px; background:#fff; box-shadow:0 8px 20px rgba(43,56,96,.06); }
+.subscription-editor-sidebar__title { margin-bottom:.65rem; padding:.3rem .4rem .65rem; border-bottom:1px solid #edf0f6; color:#17233e; font-size:.82rem; font-weight:950; }
+.subscription-editor-nav-item { display:flex; align-items:center; gap:.55rem; margin:.25rem 0; padding:.65rem .55rem; border-radius:11px; color:#73809a; font-size:.72rem; font-weight:800; }
+.subscription-editor-nav-item b { display:grid; place-items:center; width:25px; height:25px; border-radius:8px; color:#71809b; background:#f0f3f9; font-size:.62rem; }
+.subscription-editor-nav-item.is-active { color:#4937af; background:#f2efff; }
+.subscription-editor-nav-item.is-active b { color:#fff; background:#6749e9; }
+.subscription-editor-tip { margin-top:1rem; padding:.8rem; border:1px solid #ebe6ff; border-radius:14px; background:linear-gradient(145deg,#faf9ff,#f1eeff); }
+.subscription-editor-tip strong { color:#5540c9; font-size:.72rem; }
+.subscription-editor-tip p { margin:.35rem 0 0; color:#78839a; font-size:.65rem; line-height:1.65; }
+.subscription-editor-main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; min-width:0; }
+.subscription-editor-main > .cms-section--schedule, .subscription-editor-main > .cms-section--vodafone, .subscription-editor-main > .cms-section--collapsible[open] { grid-column:1/-1; }
+.subscription-editor-main > .cms-section { min-width:0; }
+.subscription-editor-main > .cms-section:not(.cms-section--collapsible) { border-top:3px solid #7455ef; }
+.subscription-editor-main > .cms-section--collapsible > .cms-section-title { font-size:.86rem !important; }
+.subscription-editor-main > .cms-section--collapsible[open] > .cms-section-title { box-shadow:0 7px 16px rgba(47,55,103,.14); }
+.subscription-editor-main .cms-subsection { background:#f8f9fd; }
+@media (max-width: 900px) { .subscription-editor-layout { grid-template-columns:1fr; } .subscription-editor-sidebar { position:static; display:grid; grid-template-columns:repeat(2,1fr); gap:.2rem; } .subscription-editor-sidebar__title,.subscription-editor-tip { grid-column:1/-1; } }
+@media (max-width: 700px) { .subscription-editor-hero { align-items:flex-start; flex-wrap:wrap; padding:1rem; } .subscription-editor-hero__copy { flex-basis:calc(100% - 68px); } .subscription-editor-status { margin-inline-start:68px; } .subscription-editor-layout { padding:.65rem; } .subscription-editor-main { display:flex; flex-direction:column; } }

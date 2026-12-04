@@ -1,4 +1,26 @@
 <div class="cms-form subscription-cms-form" *ngIf="data">
+	<header class="subscription-editor-hero">
+		<div class="subscription-editor-hero__icon">✦</div>
+		<div class="subscription-editor-hero__copy">
+			<span class="subscription-editor-eyebrow">SUBSCRIPTION CONTENT STUDIO</span>
+			<h2>إدارة صفحة الاشتراك</h2>
+			<p>تحكم في حالة الاشتراك، الأسعار، وسائل الدفع والمحتوى الظاهر للطلاب من مكان واحد.</p>
+		</div>
+		<div class="subscription-editor-status" [class.is-closed]="data.isEnrollmentClosed">
+			<span class="subscription-editor-status__dot"></span>
+			{{ data.isEnrollmentClosed ? 'الاشتراك مغلق' : 'الاشتراك مفتوح' }}
+		</div>
+	</header>
+	<div class="subscription-editor-layout">
+		<aside class="subscription-editor-sidebar">
+			<div class="subscription-editor-sidebar__title">خريطة الصفحة</div>
+			<div class="subscription-editor-nav-item is-active"><b>01</b><span>الحالة والأسعار</span></div>
+			<div class="subscription-editor-nav-item"><b>02</b><span>روابط التسجيل</span></div>
+			<div class="subscription-editor-nav-item"><b>03</b><span>الدفع والجداول</span></div>
+			<div class="subscription-editor-nav-item"><b>04</b><span>المحتوى والمميزات</span></div>
+			<div class="subscription-editor-tip"><strong>نصيحة سريعة</strong><p>استخدم عناوين قصيرة وواضحة؛ هي النصوص التي سيقرأها الطالب في صفحة الاشتراك.</p></div>
+		</aside>
+		<main class="subscription-editor-main">
 
 	<!-- حالة الاشتراك -->
 	<div class="cms-section">
@@ -168,4 +190,6 @@
 		<button type="button" class="cms-add-btn" (click)="addFeature()">+ إضافة ميزة</button>
 	</div>
 
+		</main>
+	</div>
 </div>
