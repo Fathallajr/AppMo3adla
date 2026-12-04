@@ -38,6 +38,22 @@ export const adminFormStyles = `
 .cms-subsection-title { margin-bottom:.5rem; color:#5540c9; font-size:.82rem; font-weight:900; }
 @media (max-width:640px) { .cms-row,.cms-row-3 { grid-template-columns:1fr; } .cms-section { padding:1rem; } }
 
+.subscription-cms-form { gap:1.15rem; }
+.subscription-cms-form .cms-section { padding:0; overflow:hidden; border:1px solid #e4e8f3; border-radius:20px; background:#fff; box-shadow:0 10px 24px rgba(38,50,88,.055); }
+.subscription-cms-form > .cms-section:not(.cms-section--collapsible) { padding:1.25rem; }
+.subscription-cms-form .cms-section--collapsible > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0; padding:1.15rem 1.3rem; border:0; background:linear-gradient(135deg,#fbfaff,#f5f3ff); color:#263252; cursor:pointer; list-style:none; transition:background .2s,color .2s; }
+.subscription-cms-form .cms-section--collapsible > summary::-webkit-details-marker { display:none; }
+.subscription-cms-form .cms-section--collapsible > summary::after { content:'⌄'; display:grid; place-items:center; width:28px; height:28px; border:1px solid #d9d1ff; border-radius:9px; color:#6749d5; background:#fff; font-size:17px; line-height:1; transition:transform .2s,background .2s; }
+.subscription-cms-form .cms-section--collapsible[open] > summary { color:#5139b3; background:linear-gradient(135deg,#f4f1ff,#ebe7ff); }
+.subscription-cms-form .cms-section--collapsible[open] > summary::after { transform:rotate(180deg); background:#6d4aff; color:#fff; }
+.subscription-cms-form .cms-section--collapsible > :not(summary) { margin-inline:1.3rem; }
+.subscription-cms-form .cms-section--collapsible > :last-child { margin-bottom:1.3rem; }
+.subscription-cms-form .cms-section-title { margin-bottom:1rem; padding-bottom:.75rem; color:#263252; font-size:.98rem; }
+.subscription-cms-form .cms-array-item { border-color:#e5e8f2; border-radius:14px; box-shadow:0 4px 12px rgba(38,50,88,.035); transition:border-color .2s,box-shadow .2s,transform .2s; }
+.subscription-cms-form .cms-array-item:hover { border-color:#c9bfff; box-shadow:0 8px 18px rgba(91,67,201,.1); transform:translateY(-1px); }
+.subscription-cms-form .cms-pricing-group-item { border-inline-start:4px solid #7354f4; background:linear-gradient(145deg,#fff,#faf9ff); }
+.subscription-cms-form .cms-add-btn { border-style:solid; border-color:#c9bfff; box-shadow:0 6px 14px rgba(91,67,201,.08); }
+
 .news-cms-form { gap:1.25rem; }
 .news-cms-form .cms-section { padding:1.35rem; border-color:#e2e7f1; border-radius:20px; background:linear-gradient(145deg,#fbfcff,#f7f8fc); box-shadow:0 10px 24px rgba(30,42,70,.045); }
 .news-cms-form .cms-section-title { margin-bottom:1.25rem; padding-bottom:.9rem; color:#202b42; font-size:1rem; }
