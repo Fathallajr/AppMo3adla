@@ -74,6 +74,13 @@ export class SiteAnalysisPageComponent implements OnInit, OnDestroy {
 	toggleSessionGroup(id: string): void { this.expandedSessionId = this.expandedSessionId === id ? '' : id; }
 	adminSessionRows(): AdminActivitySession[] { return this.adminSessions.slice((this.adminSessionsPage - 1) * this.pageSize, this.adminSessionsPage * this.pageSize); }
 	adminSessionEvents(session: AdminActivitySession | null): AdminActivityEvent[] { return (session?.events || []).filter(event => event.kind === 'page' && !String(event.path || '').startsWith('/api/')); }
+	adminEventDuration(session: AdminActivitySession | null, index: number): string {
+		const events = this.adminSessionEvents(session);
+		const current = Date.parse(events[index]?.createdAt || '');
+		const next = Date.parse(events[index + 1]?.createdAt || session?.lastSeen || '');
+		const seconds = Number.isFinite(current) && Number.isFinite(next) ? Math.max(0, Math.round((next - current) / 1000)) : 0;
+		return this.formatDuration(seconds);
+	}
 	openAdminSession(session: AdminActivitySession): void {
 		if (this.loadingAdminSessionToken === session.token) return;
 		if (this.selectedAdminSession?.token === session.token) { this.selectedAdminSession = null; return; }
