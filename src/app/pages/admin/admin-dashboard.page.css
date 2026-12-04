@@ -133,8 +133,9 @@ tbody tr:hover { background:#faf9ff; }
 .feedback-message-cell { min-width:240px; max-width:360px; white-space:normal!important; line-height:1.7; }
 .feedback-more-btn { display:inline-block; margin-inline-start:8px; padding:2px 7px; border:0; border-radius:6px; color:#6546dd; background:#f0edff; font:inherit; font-size:11px; font-weight:900; cursor:pointer; }
 .feedback-more-btn:hover { background:#e5dfff; }
-.subscription-school-cell { max-width:220px; white-space:normal!important; line-height:1.6; }
-.subscription-school-more-btn { margin-inline-start:4px; }
+.subscription-school-cell { max-width:220px; white-space:nowrap!important; line-height:1.6; vertical-align:middle; }
+.subscription-school-cell > span { display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
+.subscription-school-more-btn { margin-inline-start:4px; white-space:nowrap; vertical-align:middle; }
 .subscription-school-popup { max-width:520px; width:min(92vw,520px); }
 .subscription-school-popup__text { margin:18px 0 4px; padding:14px 16px; border-radius:12px; color:#394761; background:#f7f8fc; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; }
 .admin-sidebar { padding:16px 12px; }

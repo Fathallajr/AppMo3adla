@@ -1472,9 +1472,8 @@ app.get('/api/admin/finance/studio', requireAdmin, requirePermission('finance-st
 		const now = new Date();
 		const from = parsed.from || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 		const to = parsed.to || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-		const [accounts, allSummary, transactions] = await Promise.all([
+		const [accounts, transactions] = await Promise.all([
 			database.listFinanceAccounts(),
-			database.getFinanceSummary({ from, to }),
 			database.listFinanceTransactions({ accountId: 'studio', from, to, limit: 300 })
 		]);
 		const account = accounts.find(item => item.id === 'studio');
@@ -1484,12 +1483,18 @@ app.get('/api/admin/finance/studio', requireAdmin, requirePermission('finance-st
 			result[item.kind] = (result[item.kind] || 0) + Number(item.amount || 0);
 			return result;
 		}, { income: 0, expense: 0, transfer: 0 });
-		const balance = allSummary.balances.find(item => item.id === 'studio') || account;
+		const balance = periodRows.reduce((result, item) => {
+			if (item.kind === 'income' && item.accountId === 'studio') return result + Number(item.amount || 0);
+			if (item.kind === 'expense' && item.accountId === 'studio') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.fromAccountId === 'studio') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.toAccountId === 'studio') return result + Number(item.amount || 0);
+			return result;
+		}, 0);
 		res.json({
 			from,
 			to,
-			account: { ...account, ...balance },
-			summary: { ...totals, net: totals.income - totals.expense, balance: Number(balance.balance || 0) },
+			account: { ...account, balance, income: totals.income, expense: totals.expense, net: totals.income - totals.expense },
+			summary: { ...totals, net: totals.income - totals.expense, balance },
 			transactions
 		});
 	} catch (error) { next(error); }
@@ -1554,9 +1559,8 @@ app.get('/api/admin/finance/application', requireAdmin, requirePermission('finan
 		const now = new Date();
 		const from = parsed.from || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 		const to = parsed.to || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-		const [accounts, allSummary, transactions] = await Promise.all([
+		const [accounts, transactions] = await Promise.all([
 			database.listFinanceAccounts(),
-			database.getFinanceSummary({ from, to }),
 			database.listFinanceTransactions({ accountId: 'application', from, to, limit: 300 })
 		]);
 		const account = accounts.find(item => item.id === 'application');
@@ -1566,10 +1570,31 @@ app.get('/api/admin/finance/application', requireAdmin, requirePermission('finan
 			result[item.kind] = (result[item.kind] || 0) + Number(item.amount || 0);
 			return result;
 		}, { income: 0, expense: 0, transfer: 0 });
-		const balance = allSummary.balances.find(item => item.id === 'application') || account;
-		res.json({ from, to, account: { ...account, ...balance }, summary: { ...totals, net: totals.income - totals.expense, balance: Number(balance.balance || 0) }, transactions });
+		const balance = periodRows.reduce((result, item) => {
+			if (item.kind === 'income' && item.accountId === 'application') return result + Number(item.amount || 0);
+			if (item.kind === 'expense' && item.accountId === 'application') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.fromAccountId === 'application') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.toAccountId === 'application') return result + Number(item.amount || 0);
+			return result;
+		}, 0);
+		res.json({ from, to, account: { ...account, balance, income: totals.income, expense: totals.expense, net: totals.income - totals.expense }, summary: { ...totals, net: totals.income - totals.expense, balance }, transactions });
 	} catch (error) { next(error); }
 });
+async function clearFinanceMonthExpenses(req, res, next) {
+	try {
+		const month = String(req.body?.month || '').trim();
+		const monthError = validateFinanceMonth(month);
+		if (monthError) return res.status(400).json({ message: monthError });
+		const [year, monthNumber] = month.split('-').map(Number);
+		const from = `${month}-01`;
+		const to = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+		const accountId = req.path.includes('/studio/') ? 'studio' : 'application';
+		const result = await database.voidFinanceExpensesByPeriod(accountId, from, to, `مسح مصروفات شهر ${month}`, req.adminUsername);
+		res.json({ month, ...result });
+	} catch (error) { next(error); }
+}
+app.post('/api/admin/finance/application/expenses/clear-month', requireAdmin, requirePermission('finance-application'), clearFinanceMonthExpenses);
+app.post('/api/admin/finance/studio/expenses/clear-month', requireAdmin, requirePermission('finance-studio'), clearFinanceMonthExpenses);
 app.post('/api/admin/finance/application/transactions', requireAdmin, requirePermission('finance-application'), async (req, res, next) => {
 	try {
 		const accounts = await database.listFinanceAccounts();
