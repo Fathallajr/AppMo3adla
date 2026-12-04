@@ -1,10 +1,14 @@
 export const subscriptionFormStyles = `
-.cms-form.subscription-cms-form { gap:1rem; padding:1rem; border:1px solid #e2e6f2; border-radius:24px; background:linear-gradient(145deg,#f7f8ff,#eef1fa); }
+.cms-form.subscription-cms-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; padding:1.25rem; border:1px solid #dce2f0; border-radius:28px; background:linear-gradient(145deg,#eef1fa,#f8f9fd); }
+.cms-form.subscription-cms-form::before { content:'إدارة صفحة الاشتراك'; grid-column:1/-1; display:flex; align-items:center; min-height:72px; padding:0 1.5rem; border-radius:20px; color:#fff; background:linear-gradient(115deg,#101d38 0%,#263b67 52%,#6b4ce8 100%); box-shadow:0 16px 28px rgba(28,42,78,.2); font-size:1.2rem; font-weight:950; letter-spacing:-.3px; }
 .cms-section { position:relative; overflow:hidden; padding:1.35rem; border:1px solid #e5e9f3; border-radius:20px; background:linear-gradient(145deg,#fff 0%,#fbfcff 100%); box-shadow:0 10px 26px rgba(36,47,85,.055); }
 .cms-section::before { content:''; position:absolute; inset:0 0 auto; height:3px; background:linear-gradient(90deg,#6d4aff,#a96cff); opacity:.9; }
 .cms-section-title { margin-bottom:1.2rem; padding:0 0 .85rem; border-bottom:1px solid #edf0f6; color:#172033; font-size:1rem; letter-spacing:-.15px; }
 .cms-section-title::before { content:''; width:9px; height:9px; flex:0 0 9px; border-radius:50%; background:#6d4aff; box-shadow:0 0 0 5px #6d4aff16; }
 .cms-section--collapsible { padding:0; }
+.subscription-cms-form > .cms-section--collapsible { min-width:0; }
+.subscription-cms-form > .cms-section--schedule,.subscription-cms-form > .cms-section--vodafone { grid-column:1/-1; }
+.subscription-cms-form > .cms-section--collapsible[open] { grid-column:1/-1; }
 .cms-section--collapsible { order:10; }
 .cms-section--schedule { order:7; }
 .cms-section--vodafone { order:6; }
@@ -44,5 +48,5 @@ export const subscriptionFormStyles = `
 .cms-remove-button:hover { background:#ffe1e8; transform:translateY(-1px); }
 .cms-add-btn { margin-top:.75rem; background:#f4f1ff; }
 .cms-image-field { padding:.7rem; border:1px dashed #d4cef9; border-radius:12px; background:#faf9ff; }
-@media(max-width:700px){.cms-form.subscription-cms-form{padding:.65rem;border-radius:18px}.cms-section{padding:1rem;border-radius:16px}.cms-section--collapsible{padding:0}.cms-section--collapsible > .cms-section-title{padding:.95rem}.cms-section--collapsible > :not(summary){margin-inline:1rem}.cms-section--collapsible > :last-child{margin-bottom:1rem}.cms-row,.cms-row-3,.cms-pricing-group-fields{grid-template-columns:1fr}.cms-subsection{padding:.8rem}}
+@media(max-width:700px){.cms-form.subscription-cms-form{display:flex;padding:.65rem;border-radius:18px}.cms-form.subscription-cms-form::before{min-height:60px;padding:0 1rem;font-size:1rem}.cms-section{padding:1rem;border-radius:16px}.cms-section--collapsible{padding:0}.cms-section--collapsible > .cms-section-title{padding:.95rem}.cms-section--collapsible > :not(summary){margin-inline:1rem}.cms-section--collapsible > :last-child{margin-bottom:1rem}.cms-row,.cms-row-3,.cms-pricing-group-fields{grid-template-columns:1fr}.cms-subsection{padding:.8rem}}
 `;
