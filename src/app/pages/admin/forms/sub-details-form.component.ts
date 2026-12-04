@@ -16,6 +16,7 @@ export class SubDetailsFormComponent implements OnChanges {
 	@Input() content: unknown;
 	private readonly cms = inject(MonthlyContentService);
 	data: any = null;
+	activeSection = 'status';
 	uploadingField: string | null = null;
 
 	ngOnChanges(): void {

@@ -14,16 +14,19 @@
 	<div class="subscription-editor-layout">
 		<aside class="subscription-editor-sidebar">
 			<div class="subscription-editor-sidebar__title">خريطة الصفحة</div>
-			<div class="subscription-editor-nav-item is-active"><b>01</b><span>الحالة والأسعار</span></div>
-			<div class="subscription-editor-nav-item"><b>02</b><span>روابط التسجيل</span></div>
-			<div class="subscription-editor-nav-item"><b>03</b><span>الدفع والجداول</span></div>
-			<div class="subscription-editor-nav-item"><b>04</b><span>المحتوى والمميزات</span></div>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'status'" (click)="activeSection = 'status'"><b>01</b><span>حالة الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'details'" (click)="activeSection = 'details'"><b>02</b><span>الشهر والأسعار</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'forms'" (click)="activeSection = 'forms'"><b>03</b><span>روابط التسجيل</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'video'" (click)="activeSection = 'video'"><b>04</b><span>الفيديو</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'vodafone'" (click)="activeSection = 'vodafone'"><b>05</b><span>أرقام الدفع</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'schedule'" (click)="activeSection = 'schedule'"><b>06</b><span>جداول المحتوى</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'features'" (click)="activeSection = 'features'"><b>07</b><span>المميزات</span></button>
 			<div class="subscription-editor-tip"><strong>نصيحة سريعة</strong><p>استخدم عناوين قصيرة وواضحة؛ هي النصوص التي سيقرأها الطالب في صفحة الاشتراك.</p></div>
 		</aside>
 		<main class="subscription-editor-main">
 
 	<!-- حالة الاشتراك -->
-	<div class="cms-section">
+	<div *ngIf="activeSection === 'status'" class="cms-section">
 		<div class="cms-section-title">حالة الاشتراك</div>
 		<div class="cms-toggle-wrap" style="margin-bottom:0.75rem">
 			<label class="cms-switch">
@@ -39,7 +42,7 @@
 	</div>
 
 	<!-- الشهر والأسعار -->
-	<div class="cms-section">
+	<div *ngIf="activeSection === 'details'" class="cms-section">
 		<div class="cms-section-title">تفاصيل الشهر</div>
 		<div class="cms-row">
 			<div class="cms-field">
@@ -80,7 +83,7 @@
 	</div>
 
 	<!-- روابط الفورم -->
-	<div class="cms-section">
+	<div *ngIf="activeSection === 'forms'" class="cms-section">
 		<div class="cms-section-title">روابط فورم التسجيل</div>
 		<div class="cms-subsection">
 			<div class="cms-subsection-title">جروب C</div>
@@ -103,7 +106,7 @@
 		</div>
 	</div>
 
-	<div class="cms-section">
+	<div *ngIf="activeSection === 'video'" class="cms-section">
 		<div class="cms-section-title">فيديو تفاصيل الاشتراك</div>
 		<div class="cms-field" style="margin-bottom:0">
 			<label class="cms-label">رابط فيديو YouTube</label>
@@ -113,7 +116,7 @@
 	</div>
 
 	<!-- أرقام فودافون -->
-	<div class="cms-section cms-section--vodafone">
+	<div *ngIf="activeSection === 'vodafone'" class="cms-section cms-section--vodafone">
 		<div class="cms-section-title">أرقام فودافون كاش ({{ data.subscriptionDetails.vodafoneNumbers.length }})</div>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let w of data.subscriptionDetails.vodafoneNumbers; let i = index">
@@ -137,7 +140,7 @@
 	</div>
 
 	<!-- جداول المحتوى -->
-	<div class="cms-section cms-section--schedule">
+	<div *ngIf="activeSection === 'schedule'" class="cms-section cms-section--schedule">
 		<div class="cms-section-title">جداول المحتوى (صور الجروبات)</div>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let img of data.subscriptionDetails.scheduleImages; let i = index">
@@ -179,7 +182,7 @@
 	</div>
 
 	<!-- المميزات -->
-	<div class="cms-section">
+	<div *ngIf="activeSection === 'features'" class="cms-section">
 		<div class="cms-section-title">مميزات الاشتراك</div>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let f of data.subscriptionDetails.features; let i = index">

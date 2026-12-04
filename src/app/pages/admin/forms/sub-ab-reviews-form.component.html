@@ -14,14 +14,16 @@
 	<div class="subscription-editor-layout">
 		<aside class="subscription-editor-sidebar">
 			<div class="subscription-editor-sidebar__title">خريطة الصفحة</div>
-			<div class="subscription-editor-nav-item is-active"><b>01</b><span>الحالة والتفاصيل</span></div>
-			<div class="subscription-editor-nav-item"><b>02</b><span>الأسعار والتسجيل</span></div>
-			<div class="subscription-editor-nav-item"><b>03</b><span>الفيديو والجدول</span></div>
-			<div class="subscription-editor-nav-item"><b>04</b><span>الدفع والمميزات</span></div>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'status'" (click)="activeSection = 'status'"><b>01</b><span>حالة الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'details'" (click)="activeSection = 'details'"><b>02</b><span>تفاصيل الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'video'" (click)="activeSection = 'video'"><b>03</b><span>فيديو الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'schedule'" (click)="activeSection = 'schedule'"><b>04</b><span>جدول الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'vodafone'" (click)="activeSection = 'vodafone'"><b>05</b><span>أرقام الدفع</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'features'" (click)="activeSection = 'features'"><b>06</b><span>مميزات الاشتراك</span></button>
 			<div class="subscription-editor-tip"><strong>قبل النشر</strong><p>راجع السعر والرابط والجدول، ثم اضغط حفظ على السيرفر لتظهر التعديلات للطلاب.</p></div>
 		</aside>
 		<main class="subscription-editor-main">
-	<details class="cms-section cms-section--collapsible">
+	<details *ngIf="activeSection === 'status'" open class="cms-section cms-section--collapsible">
 		<summary class="cms-section-title">حالة الاشتراك</summary>
 		<div class="cms-toggle-wrap" style="margin-bottom:0.75rem">
 			<label class="cms-switch">
@@ -49,7 +51,7 @@
 		</div>
 	</details>
 
-	<details class="cms-section cms-section--collapsible">
+	<details *ngIf="activeSection === 'details'" open class="cms-section cms-section--collapsible">
 		<summary class="cms-section-title">تفاصيل الاشتراك</summary>
 		<div class="cms-row">
 			<div class="cms-field">
@@ -88,7 +90,7 @@
 		</div>
 	</details>
 
-	<details class="cms-section cms-section--collapsible">
+	<details *ngIf="activeSection === 'video'" open class="cms-section cms-section--collapsible">
 		<summary class="cms-section-title">فيديو تفاصيل الاشتراك</summary>
 		<div class="cms-field" style="margin-bottom:0">
 			<label class="cms-label">رابط فيديو YouTube</label>
@@ -97,7 +99,7 @@
 		</div>
 	</details>
 
-	<details class="cms-section cms-section--collapsible cms-section--schedule">
+	<details *ngIf="activeSection === 'schedule'" open class="cms-section cms-section--collapsible cms-section--schedule">
 		<summary class="cms-section-title">جدول الاشتراك</summary>
 		<div class="cms-help" *ngIf="uploadError" style="color:#b42318; margin-bottom:0.75rem">{{ uploadError }}</div>
 		<div class="cms-array-list">
@@ -134,7 +136,7 @@
 		<button type="button" class="cms-add-btn" (click)="addSchedule()">+ إضافة جدول</button>
 	</details>
 
-	<details class="cms-section cms-section--collapsible cms-section--vodafone">
+	<details *ngIf="activeSection === 'vodafone'" open class="cms-section cms-section--collapsible cms-section--vodafone">
 		<summary class="cms-section-title">أرقام فودافون كاش ({{ data.subscriptionDetails.vodafoneNumbers.length }})</summary>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let w of data.subscriptionDetails.vodafoneNumbers; let i = index">
@@ -157,7 +159,7 @@
 		<button type="button" class="cms-add-btn" (click)="addVodafone()">+ إضافة رقم</button>
 	</details>
 
-	<details class="cms-section cms-section--collapsible">
+	<details *ngIf="activeSection === 'features'" open class="cms-section cms-section--collapsible">
 		<summary class="cms-section-title">مميزات الاشتراك</summary>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let f of data.subscriptionDetails.features; let i = index">

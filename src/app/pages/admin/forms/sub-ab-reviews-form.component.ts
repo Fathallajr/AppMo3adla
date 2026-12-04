@@ -18,6 +18,7 @@ export class SubAbReviewsFormComponent implements OnChanges {
 	private readonly cms = inject(MonthlyContentService);
 	private readonly changeDetector = inject(ChangeDetectorRef);
 	data: any = null;
+	activeSection = 'status';
 	enrollmentCloseAt = '';
 	uploadingField: string | null = null;
 	uploadError = '';
