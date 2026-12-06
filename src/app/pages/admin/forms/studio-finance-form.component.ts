@@ -146,7 +146,7 @@ export class StudioFinanceFormComponent implements OnInit, OnDestroy {
   draft = { kind: 'expense' as 'income' | 'expense', amount: null as number | null, occurredAt: '', category: '', description: '' };
   readonly studioExpenseCategories = ['إيجار', 'أدوات ومستلزمات', 'مصاريف إدارية'];
   readonly studioIncomeCategories = ['اشتراكات ومبيعات', 'خدمات الاستوديو', 'أخرى'];
-  readonly applicationExpenseCategories = ['الأكواد', 'تسويق', 'المهندسين', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى'];
+  readonly applicationExpenseCategories = ['الأكواد', 'تسويق', 'المهندسين', 'بونص', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى'];
   readonly applicationIncomeCategories = ['اشتراكات ومبيعات', 'أخرى'];
   private get monthStorageKey(): string { return `mo3adala-${this.accountId}-finance-selected-month`; }
   get expenseCategories(): string[] { return this.accountId === 'application' ? this.applicationExpenseCategories : this.studioExpenseCategories; }

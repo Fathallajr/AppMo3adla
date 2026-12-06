@@ -1437,7 +1437,7 @@ const FINANCE_KINDS = new Set(['income', 'expense']);
 const FINANCE_CATEGORIES = new Set(['اشتراكات ومبيعات', 'رواتب', 'إيجار', 'تسويق', 'أدوات ومستلزمات', 'اشتراكات خدمات', 'مواصلات', 'مصروفات تشغيلية', 'أخرى', 'تحويل داخلي']);
 const STUDIO_FINANCE_CATEGORIES = new Set(['إيجار', 'أدوات ومستلزمات', 'مصاريف إدارية']);
 const STUDIO_FINANCE_INCOME_CATEGORIES = new Set(['اشتراكات ومبيعات', 'خدمات الاستوديو', 'أخرى']);
-const APPLICATION_FINANCE_CATEGORIES = new Set(['الأكواد', 'تسويق', 'المهندسين', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى']);
+const APPLICATION_FINANCE_CATEGORIES = new Set(['الأكواد', 'تسويق', 'المهندسين', 'بونص', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى']);
 const APPLICATION_FINANCE_INCOME_CATEGORIES = new Set(['اشتراكات ومبيعات', 'أخرى']);
 function validateFinanceDate(value, field = 'التاريخ') { const text = String(value || '').trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return `${field} غير صحيح.`; const date = new Date(`${text}T00:00:00.000Z`); if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) return `${field} غير صحيح.`; return null; }
 function validateFinanceMonth(value) { const text = String(value || '').trim(); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(text)) return 'الشهر غير صحيح.'; return null; }
