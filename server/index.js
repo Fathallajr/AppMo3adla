@@ -1415,7 +1415,7 @@ app.patch('/api/admin/feedback/:id', requireAdmin, requirePermission('feedback:u
 
 function normalizeUserPermissions(value) {
 	if (!Array.isArray(value)) return [];
-	const allowed = new Set([...PAGE_KEYS, 'leads', 'customers', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'feedback', 'analytics', 'employees', 'finance', 'finance-payroll', 'finance-studio', 'finance-application']);
+	const allowed = new Set([...PAGE_KEYS, 'leads', 'customers', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'subscription-renewal-analysis', 'feedback', 'analytics', 'employees', 'finance', 'finance-payroll', 'finance-studio', 'finance-application']);
 	const normalized = [];
 	for (const rawItem of value) {
 		const item = String(rawItem || '').trim();
