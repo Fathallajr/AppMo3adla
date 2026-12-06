@@ -140,7 +140,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	subscriptionCampaign: SubscriptionCampaign | null = null;
 	subscriptionCampaignDetailId = '';
 	subscriptionCampaignUpdatingId = '';
-	subscriptionInventoryStats: Array<{ program: string; total: number; available: number; used: number }> = [];
+	subscriptionInventoryStats: Array<{ program: string; total: number; available: number; used: number; cancelled: number }> = [];
 	subscriptionInventoryAmountSummary: SubscriptionAmountSummary[] = [];
 	subscriptionInventory: Array<{ id: string; program: string; code: string; status: string; requestId?: string; referenceCode?: string; studentName?: string; studentWhatsapp?: string; parentWhatsapp?: string; studentTelegram?: string; supervisor?: string; groupType?: string; paymentRecipient?: string; transferFrom?: string; transferAt?: string; school?: string; adminNote?: string; requestCreatedAt?: string; requestUpdatedAt?: string; usedAt?: string; createdAt?: string }> = [];
 	subscriptionInventorySearch = '';
