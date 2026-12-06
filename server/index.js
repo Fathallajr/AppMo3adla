@@ -488,7 +488,7 @@ function requirePermission(permission) {
 	return (req, res, next) => {
 		// The local bootstrap owner account keeps access to newly introduced
 		// owner-only admin modules while its legacy session is being refreshed.
-		if (req.adminUsername === 'localadmin' && (permission === 'analytics:read' || permission === 'subscription-requests' || permission === 'subscription-codes')) return next();
+		if (req.adminUsername === 'localadmin' && (permission === 'analytics:read' || permission === 'subscription-requests' || permission === 'subscription-codes' || permission === 'subscription-renewal-analysis')) return next();
 		const groupedReadWritePermissions = {
 			leads: new Set(['leads:read', 'leads:update']),
 			analytics: new Set(['analytics:read']),
@@ -1879,6 +1879,73 @@ app.post('/api/admin/subscription-campaigns/:id/codes', requireAdmin, requirePer
 app.get('/api/admin/subscription-campaigns/:id/inventory/export', requireAdmin, requirePermission('subscription-codes'), async (req,res,next)=>{try{const campaign=(await database.listSubscriptionCampaigns()).find(x=>x.id===req.params.id);if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'});const items=await database.getSubscriptionInventory(req.params.id);const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet('أكواد الحملة');const headers=['رقم السجل','نوع المعادلة','الكود','الحالة','المرجع','اسم الطالب','واتساب','رقم ولي الأمر','تليجرام','المشرف','نوع الجروب','رقم التحويل إليه','رقم التحويل منه','وقت التحويل','المدرسة','وقت تسجيل الطلب','وقت تحديث الطلب','وقت استخدام الكود','وقت رفع الكود'];sheet.columns=headers.map(header=>({header,key:header,width:20}));sheet.getColumn(1).width=38;sheet.getColumn(3).width=18;sheet.getColumn(6).width=24;sheet.getColumn(11).width=20;sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF5B43C9'}};for(const item of items)sheet.addRow([item.id,item.program,item.code,item.status==='used'?'مستخدم':'متاح',item.referenceCode||'',item.studentName||'',item.studentWhatsapp||'',item.parentWhatsapp||'',item.studentTelegram||'',item.supervisor||'',item.groupType||'',item.paymentRecipient||'',item.transferFrom||'',item.transferAt||'',item.school||'',item.requestCreatedAt||'',item.requestUpdatedAt||'',item.usedAt||'',item.createdAt||'']);sheet.views=[{rightToLeft:true}];res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="subscription-campaign-${req.params.id}-inventory.xlsx"`,'Cache-Control':'private, no-store'});const output=await workbook.xlsx.writeBuffer();res.setHeader('Content-Length',String(output.length));res.send(Buffer.from(output));}catch(error){next(error);}});
 app.get('/api/admin/subscription-campaigns/:id/inventory', requireAdmin, requirePermission('subscription-codes'), async (req,res,next)=>{try{const campaign=(await database.listSubscriptionCampaigns()).find(x=>x.id===req.params.id);if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'});res.json({campaign,data:await database.getSubscriptionInventory(req.params.id),stats:await database.getSubscriptionInventoryStats(req.params.id),amountSummary:subscriptionAmountSummary(await database.listSubscriptionRequestAmountRows({campaignId:req.params.id}))});}catch(error){next(error);}});
 function subscriptionFilters(query){ return { search:String(query.search||'').trim(), status:String(query.status||'').trim(), program:String(query.program||'').trim(), supervisor:String(query.supervisor||'').trim(), campaignId:String(query.campaignId||'').trim(), groupType:String(query.groupType||'').trim(), from:String(query.from||'').trim(), to:String(query.to||'').trim() }; }
+function normalizeArabicStudentName(value) {
+	return String(value || '').toLocaleLowerCase('ar').normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ؤ]/g, 'و').replace(/[ئ]/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+function levenshteinRatio(a,b) {
+	if (a === b) return 1; if (!a || !b) return 0; if (a.length > b.length) [a,b] = [b,a];
+	let previous = Array.from({ length: a.length + 1 }, (_, i) => i);
+	for (let j = 1; j <= b.length; j += 1) { const current = [j]; for (let i = 1; i <= a.length; i += 1) current[i] = Math.min(current[i - 1] + 1, previous[i] + 1, previous[i - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); previous = current; }
+	return 1 - previous[a.length] / Math.max(a.length, b.length);
+}
+function studentNameSimilarity(a,b) {
+	const left = normalizeArabicStudentName(a), right = normalizeArabicStudentName(b); if (!left || !right) return 0; if (left === right) return 1;
+	const leftTokens = new Set(left.split(' ')), rightTokens = new Set(right.split(' ')); const overlap = [...leftTokens].filter(token => rightTokens.has(token)).length / Math.max(leftTokens.size, rightTokens.size);
+	const containment = left.length >= 4 && right.length >= 4 && (left.includes(right) || right.includes(left)) ? 0.9 : 0;
+	return Math.max(overlap, containment, levenshteinRatio(left, right));
+}
+function scoreSubscriptionStudentMatch(source, candidate) {
+	if (!source || !candidate) return { score: 0, reasons: [] }; if (source.id === candidate.id) return { score: 1, reasons: ['نفس الطلب'] };
+	const whatsapp = normalizePhone(source.whatsapp) && normalizePhone(source.whatsapp) === normalizePhone(candidate.whatsapp);
+	const telegram = normalizePhone(source.telegram) && normalizePhone(source.telegram) === normalizePhone(candidate.telegram);
+	const parent = normalizePhone(source.parentWhatsapp) && normalizePhone(source.parentWhatsapp) === normalizePhone(candidate.parentWhatsapp);
+	const name = studentNameSimilarity(source.name, candidate.name);
+	const school = normalizeArabicStudentName(source.school) && normalizeArabicStudentName(source.school) === normalizeArabicStudentName(candidate.school);
+	const program = String(source.program || '').trim() === String(candidate.program || '').trim();
+	let score = 0;
+	if (whatsapp) score = 0.72 + name * 0.2 + (program ? 0.05 : 0) + (school ? 0.03 : 0);
+	else if (telegram) score = 0.68 + name * 0.2 + (program ? 0.08 : 0) + (school ? 0.04 : 0);
+	else if (parent) score = 0.5 + name * 0.28 + (program ? 0.13 : 0) + (school ? 0.09 : 0);
+	else if (name >= 0.86 && program && school) score = 0.72 + name * 0.15;
+	else if (name >= 0.9 && program) score = 0.62 + name * 0.12;
+	const reasons = []; if (whatsapp) reasons.push('نفس واتساب الطالب'); if (telegram) reasons.push('نفس التليجرام'); if (parent) reasons.push('نفس رقم ولي الأمر'); if (name >= 0.8) reasons.push(`تشابه الاسم ${Math.round(name * 100)}%`); if (school) reasons.push('نفس المدرسة'); if (program) reasons.push('نفس المعادلة');
+	return { score: Math.min(1, score), reasons };
+}
+function buildSubscriptionStudentHistory(anchor, allRequests) {
+	const byCampaign = new Map();
+	for (const item of allRequests) {
+		if (item.status === 'withdrawn') continue;
+		const match = scoreSubscriptionStudentMatch(anchor, item); if (match.score < 0.68) continue;
+		const previous = byCampaign.get(item.campaignId); if (!previous || match.score > previous.matchScore) byCampaign.set(item.campaignId, { campaignId: item.campaignId, campaignName: item.campaignName, monthLabel: item.monthLabel, requestId: item.id, name: item.name, program: item.program, createdAt: item.createdAt, matchScore: Number(match.score.toFixed(3)), matchReasons: match.reasons });
+	}
+	return [...byCampaign.values()].sort((a,b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+async function buildSubscriptionRenewalAnalysis(previousCampaignIds, currentCampaignId, program = '') {
+	const previousIds = Array.isArray(previousCampaignIds) ? previousCampaignIds : [previousCampaignIds];
+	const [campaigns, allRequests, overrides] = await Promise.all([database.listSubscriptionCampaigns(), database.listSubscriptionRequestsForAnalysis(), database.listSubscriptionRenewalOverrides(currentCampaignId)]);
+	const previous = allRequests.filter(item => previousIds.includes(item.campaignId) && item.status !== 'withdrawn' && (!program || item.program === program));
+	const current = allRequests.filter(item => item.campaignId === currentCampaignId && item.status !== 'withdrawn');
+	const uniquePrevious = [];
+	for (const item of previous) {
+		const existing = uniquePrevious.find(candidate => scoreSubscriptionStudentMatch(candidate, item).score >= 0.86);
+		if (!existing) uniquePrevious.push(item);
+	}
+	const overrideMap = new Map(overrides.map(item => [`${item.requestId}|${currentCampaignId}`, item]));
+	const rows = uniquePrevious.map(item => {
+		const candidates = current.filter(candidate => candidate.id !== item.id).map(candidate => ({ candidate, ...scoreSubscriptionStudentMatch(item, candidate) })).sort((a,b) => b.score - a.score);
+		const best = candidates[0] && candidates[0].score >= 0.55 ? candidates[0] : null;
+		const automaticScore = best ? Number(best.score.toFixed(3)) : 0; const automaticStatus = automaticScore >= 0.86 ? 'renewed_confirmed' : automaticScore >= 0.68 ? 'renewed_likely' : 'not_renewed';
+		const override = overrideMap.get(`${item.id}|${currentCampaignId}`); const score = override ? Number(override.score) : automaticScore; const rawStatus = override?.status || automaticStatus; const renewalStatus = ['not_renewed', 'renewed_likely', 'renewed_confirmed'].includes(rawStatus) ? rawStatus : 'not_renewed';
+		return { previous: item, current: best?.candidate || null, matchScore: score, matchReasons: best?.reasons || [], renewalStatus, renewalLabel: renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد', history: buildSubscriptionStudentHistory(item, allRequests), manualOverride: Boolean(override) };
+	});
+	return { campaigns, data: rows, stats: { previous: rows.length, renewedConfirmed: rows.filter(row => row.renewalStatus === 'renewed_confirmed').length, renewedLikely: rows.filter(row => row.renewalStatus === 'renewed_likely').length, notRenewed: rows.filter(row => row.renewalStatus === 'not_renewed').length } };
+}
+app.get('/api/admin/subscription-renewal-analysis', requireAdmin, requirePermission('subscription-renewal-analysis'), async (req,res,next) => {
+	try { const previousCampaignIds = String(req.query.previousCampaignIds || req.query.previousCampaignId || '').split(',').map(value => value.trim()).filter(Boolean); const currentCampaignId = String(req.query.currentCampaignId || '').trim(); if (!previousCampaignIds.length || !currentCampaignId || previousCampaignIds.includes(currentCampaignId)) return res.status(400).json({ message: 'اختار حملة جديدة وحملة أو أكثر سابقة مختلفة عنها.' }); const result = await buildSubscriptionRenewalAnalysis(previousCampaignIds, currentCampaignId, String(req.query.program || '').trim()); res.json(result); } catch (error) { next(error); }
+});
+app.patch('/api/admin/subscription-renewal-analysis/overrides/:requestId', requireAdmin, requirePermission('subscription-renewal-analysis'), async (req,res,next) => {
+	try { const requestId = String(req.params.requestId || '').trim(); const currentCampaignId = String(req.body?.currentCampaignId || '').trim(); const status = String(req.body?.status || '').trim(); const score = Number(req.body?.score); if (!requestId || !currentCampaignId || !['renewed_confirmed','renewed_likely','not_renewed'].includes(status) || !Number.isFinite(score) || score < 0 || score > 1) return res.status(400).json({ message: 'بيانات تعديل المطابقة غير صحيحة.' }); res.json(await database.upsertSubscriptionRenewalOverride(requestId,currentCampaignId,status,Number(score.toFixed(3)),req.adminUsername || '')); } catch (error) { next(error); }
+});
 function parseSubscriptionAmount(value){ const normalized=String(value??'').trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬،]/g,','); const match=normalized.match(/(\d[\d,\s]*(?:\.\d+)?)/); if(!match)return 0; const amount=Number(match[1].replace(/[\s,]/g,'')); return Number.isFinite(amount)&&amount>0?amount:0; }
 function subscriptionAmountSummary(rows){ const summary=new Map(); for(const row of rows){ const program=String(row.program||'غير محدد').trim()||'غير محدد'; const item=summary.get(program)||{program,totalAmount:0,requestCount:0,amountCount:0}; item.requestCount+=1; const amount=parseSubscriptionAmount(row.adminNote); if(amount){item.totalAmount+=amount;item.amountCount+=1;} summary.set(program,item); } return [...summary.values()].sort((a,b)=>b.totalAmount-a.totalAmount||a.program.localeCompare(b.program,'ar')); }
 app.get('/api/admin/subscription-requests', requireAdmin, requirePermission('subscription-requests'), async (req,res,next)=>{try{const filters=subscriptionFilters(req.query);const page=Math.max(Number.parseInt(req.query.page,10)||1,1);const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||20,1),100);const [data,total,campaigns,amountRows]=await Promise.all([database.listSubscriptionRequestsPage(page,limit,filters),database.countSubscriptionRequests(filters),database.listSubscriptionCampaigns(),database.listSubscriptionRequestAmountRows(filters)]);res.json({data,total,pagination:{page,limit,total,pages:Math.max(Math.ceil(total/limit),1)},campaigns,programs:SUBSCRIPTION_PROGRAMS,supervisors:SUBSCRIPTION_SUPERVISORS,amountSummary:subscriptionAmountSummary(amountRows)});}catch(error){next(error);}});

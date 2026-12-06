@@ -9,7 +9,7 @@ import { CmsPageKey, cmsPageDefaults, cmsPageOptions } from '../../core/cms-page
 import { displayProgramLabel } from '../../core/program-labels';
 import { AdminAuthService } from '../../core/services/admin-auth.service';
 import { MonthlyContentService } from '../../core/services/monthly-content.service';
-import { AdminApiService, AdminUser, Customer, DashboardSummary, Feedback, FreeCodeCampaign, FreeCodeInventoryStat, FreeCodeRequest, FreeCodeStatus, Lead, Program, SubscriptionAmountSummary, SubscriptionCampaign, SubscriptionRequest, WheelClaim } from '../../core/services/admin-api.service';
+import { AdminApiService, AdminUser, Customer, DashboardSummary, Feedback, FreeCodeCampaign, FreeCodeInventoryStat, FreeCodeRequest, FreeCodeStatus, Lead, Program, SubscriptionAmountSummary, SubscriptionCampaign, SubscriptionRequest, SubscriptionRenewalAnalysis, SubscriptionRenewalRow, WheelClaim } from '../../core/services/admin-api.service';
 import { SeoService } from '../../core/seo.service';
 import { ContactFormComponent } from './forms/contact-form.component';
 import { FaqFormComponent } from './forms/faq-form.component';
@@ -38,7 +38,7 @@ interface PageOption {
 	group: string;
 }
 
-type AdminDataView = 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application';
+type AdminDataView = 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application';
 type PaginationItem = number | '…';
 interface FreeCodeCalendarDay { iso: string; label: number; inMonth: boolean; }
 interface SubscriptionRequestEditDraft {
@@ -89,7 +89,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	financeMenuOpen = false;
 	subscriptionMenuOpen = false;
 	engagementMenuOpen = false;
-	activeView: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms' = 'leads';
+	activeView: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms' = 'leads';
 	private trackedAdminView = '';
 	dashboard: DashboardSummary | null = {
 		totalLeads: 0,
@@ -156,6 +156,8 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	subscriptionCampaignModalOpen = false;
 	subscriptionCampaignModalSubmitted = false;
 	subscriptionSearch = ''; subscriptionStatus = ''; subscriptionProgram = ''; subscriptionSupervisor = ''; subscriptionCampaignFilter = ''; subscriptionGroupType = '';
+	subscriptionRenewalAnalysis: SubscriptionRenewalAnalysis | null = null; subscriptionRenewalPreviousCampaigns: string[] = []; subscriptionRenewalCurrentCampaign = ''; subscriptionRenewalProgram = ''; subscriptionRenewalStatusFilter: 'all' | 'not_renewed' | 'renewed_confirmed' | 'renewed_likely' = 'all'; selectedSubscriptionRenewalRow: SubscriptionRenewalRow | null = null; isSubscriptionRenewalStudentModalOpen = false; subscriptionRenewalEditStatus: SubscriptionRenewalRow['renewalStatus'] = 'not_renewed'; subscriptionRenewalEditScore = 0; isSavingSubscriptionRenewalOverride = false; isLoadingSubscriptionRenewalAnalysis = false; isSubscriptionRenewalCampaignDropdownOpen = false;
+	subscriptionRenewalPage = 1; readonly subscriptionRenewalPageSize = 20;
 	readonly subscriptionSupervisors = ['مهندسة حبيبة', 'مهندسة هدير', 'مهندسة ندى', 'مهندسة مي', 'مهندسة إيمان', 'مهندسة أشرقت', 'طالب جديد'];
 		get subscriptionSupervisorOptions(): string[] {
 			const isLanguages = this.subscriptionProgram === 'معادلة هندسة لغات' || this.subscriptionProgram === 'معادلة حاسبات لغات';
@@ -251,7 +253,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	private wheelClaimsLoaded = false;
 	private adminUsersLoaded = false;
 	get adminPageOptions(): PageOption[] { return cmsPageOptions.filter(page => !this.hiddenAdminPageKeys.has(page.key)); }
-	readonly adminFeatureOptions = [{ key: 'leads', title: 'الليدز' }, { key: 'customers', title: 'العملاء' }, { key: 'wheel', title: 'نتائج العجلة' }, { key: 'free-codes', title: 'طلبات الأكواد المجانية' }, { key: 'subscription-requests', title: 'طلبات الاشتراك' }, { key: 'subscription-codes', title: 'أكواد الاشتراك' }, { key: 'feedback', title: 'آراء الطلاب' }, { key: 'analytics', title: 'تحليل الموقع' }, { key: 'finance', title: 'الحسابات والمصروفات' }, { key: 'finance-payroll', title: 'كشف الرواتب' }, { key: 'finance-studio', title: 'حسابات الاستوديو' }, { key: 'finance-application', title: 'حسابات الأبلكيشن' }];
+	readonly adminFeatureOptions = [{ key: 'leads', title: 'الليدز' }, { key: 'customers', title: 'العملاء' }, { key: 'wheel', title: 'نتائج العجلة' }, { key: 'free-codes', title: 'طلبات الأكواد المجانية' }, { key: 'subscription-requests', title: 'طلبات الاشتراك' }, { key: 'subscription-codes', title: 'أكواد الاشتراك' }, { key: 'subscription-renewal-analysis', title: 'تحليل عدم التجديد' }, { key: 'feedback', title: 'آراء الطلاب' }, { key: 'analytics', title: 'تحليل الموقع' }, { key: 'finance', title: 'الحسابات والمصروفات' }, { key: 'finance-payroll', title: 'كشف الرواتب' }, { key: 'finance-studio', title: 'حسابات الاستوديو' }, { key: 'finance-application', title: 'حسابات الأبلكيشن' }];
 	wheelSearch = '';
 	wheelGift = '';
 	wheelProgram = '';
@@ -445,26 +447,28 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 				if (this.activeView === 'free-codes') this.loadFreeCodeRequests();
 				if (this.activeView === 'subscription-requests') this.loadSubscriptionRequests();
 				if (this.activeView === 'subscription-codes') this.loadSubscriptionCampaigns();
+				if (this.activeView === 'subscription-renewal-analysis') this.loadSubscriptionRenewalCampaigns();
 				if (this.activeView === 'admins') this.loadAdminUsers();
 				this.loadSiteMode();
 				} else if (canOpenCmsPage) {
 					this.activeView = 'cms';
 				} else if (this.auth.getRole() === 'employee') {
 					this.activeView = 'finance-payroll';
-				} else if (this.auth.isLeadsOnly() || this.auth.canAccessFeature('leads') || this.auth.canAccessFeature('customers') || this.auth.canAccessFeature('wheel') || this.auth.canAccessFeature('free-codes') || this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes') || this.auth.canAccessFeature('feedback') || this.auth.canAccessFeature('analytics') || this.auth.canAccessFeature('finance') || this.auth.canAccessFeature('finance-payroll') || this.auth.canAccessFeature('finance-studio') || this.auth.canAccessFeature('finance-application')) {
+				} else if (this.auth.isLeadsOnly() || this.auth.canAccessFeature('leads') || this.auth.canAccessFeature('customers') || this.auth.canAccessFeature('wheel') || this.auth.canAccessFeature('free-codes') || this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes') || this.auth.canAccessFeature('subscription-renewal-analysis') || this.auth.canAccessFeature('feedback') || this.auth.canAccessFeature('analytics') || this.auth.canAccessFeature('finance') || this.auth.canAccessFeature('finance-payroll') || this.auth.canAccessFeature('finance-studio') || this.auth.canAccessFeature('finance-application')) {
 					const canLoadLeads = this.auth.canAccessFeature('leads');
 					const canLoadCustomers = this.auth.canAccessFeature('customers');
 					const canLoadWheel = this.auth.canAccessFeature('wheel');
 					const canLoadFreeCodes = this.auth.canAccessFeature('free-codes');
 					const canLoadSubscriptionRequests = this.auth.canAccessFeature('subscription-requests');
 					const canLoadSubscriptionCodes = this.auth.canAccessFeature('subscription-codes');
+					const canLoadSubscriptionRenewalAnalysis = this.auth.canAccessFeature('subscription-renewal-analysis');
 					const canLoadFeedback = this.auth.canAccessFeature('feedback');
 					const canLoadFinance = this.auth.canAccessFeature('finance');
 					const canLoadPayroll = this.auth.canAccessFeature('finance-payroll');
 					const canLoadStudio = this.auth.canAccessFeature('finance-studio');
 					const canLoadApplication = this.auth.canAccessFeature('finance-application');
 					const canLoadAnalytics = this.auth.canAccessFeature('analytics');
-					const defaultView = canLoadLeads ? 'leads' : canLoadCustomers ? 'customers' : canLoadWheel ? 'wheel' : canLoadFreeCodes ? 'free-codes' : canLoadSubscriptionRequests ? 'subscription-requests' : canLoadSubscriptionCodes ? 'subscription-codes' : canLoadFeedback ? 'feedback' : canLoadAnalytics ? 'analytics' : canLoadFinance ? 'finance' : canLoadPayroll ? 'finance-payroll' : canLoadStudio ? 'finance-studio' : canLoadApplication ? 'finance-application' : 'feedback';
+					const defaultView = canLoadLeads ? 'leads' : canLoadCustomers ? 'customers' : canLoadWheel ? 'wheel' : canLoadFreeCodes ? 'free-codes' : canLoadSubscriptionRequests ? 'subscription-requests' : canLoadSubscriptionCodes ? 'subscription-codes' : canLoadSubscriptionRenewalAnalysis ? 'subscription-renewal-analysis' : canLoadFeedback ? 'feedback' : canLoadAnalytics ? 'analytics' : canLoadFinance ? 'finance' : canLoadPayroll ? 'finance-payroll' : canLoadStudio ? 'finance-studio' : canLoadApplication ? 'finance-application' : 'feedback';
 					this.activeView = requestedView || defaultView;
 					if (canLoadLeads) this.loadLeads();
 					if (canLoadCustomers) this.loadCustomers();
@@ -472,13 +476,14 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 					if (canLoadFreeCodes) this.loadFreeCodeRequests();
 					if (canLoadSubscriptionRequests) this.loadSubscriptionRequests();
 					if (canLoadSubscriptionCodes) this.loadSubscriptionCampaigns();
+					if (canLoadSubscriptionRenewalAnalysis) this.loadSubscriptionRenewalCampaigns();
 					if (canLoadFeedback) this.loadFeedback();
 				} else {
 					this.activeView = 'cms';
 				}
 			}
 		if (this.activeView === 'finance' || this.activeView === 'finance-payroll' || this.activeView === 'finance-studio' || this.activeView === 'finance-application' || (this.activeView === 'cms' && pageKey === 'employees')) this.financeMenuOpen = true;
-		if (this.activeView === 'subscription-requests' || this.activeView === 'subscription-codes') this.subscriptionMenuOpen = true;
+		if (this.activeView === 'subscription-requests' || this.activeView === 'subscription-codes' || this.activeView === 'subscription-renewal-analysis') this.subscriptionMenuOpen = true;
 		if (!isCmsNavigation && this.activeView === 'cms') this.loadPage(pageKey);
 		this.trackAdminPage(pageKey);
 		this.routeStateReady = true;
@@ -488,7 +493,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		const key = this.activeView === 'cms' ? `cms:${pageKey || this.selectedPageKey}` : this.activeView;
 		if (!key || key === this.trackedAdminView) return;
 		this.trackedAdminView = key;
-		const labels: Record<string, string> = { overview: 'الرئيسية', leads: 'الليدز', customers: 'العملاء', feedback: 'آراء الطلاب', programs: 'البرامج', wheel: 'العجلة', 'free-codes': 'الأكواد المجانية', 'subscription-requests': 'طلبات الاشتراك', 'subscription-codes': 'أكواد الاشتراك', admins: 'حسابات الأدمن', analytics: 'تحليل الموقع', finance: 'الحسابات والرواتب', 'finance-payroll': 'الرواتب', 'finance-studio': 'حسابات الاستوديو', 'finance-application': 'حسابات التطبيق' };
+		const labels: Record<string, string> = { overview: 'الرئيسية', leads: 'الليدز', customers: 'العملاء', feedback: 'آراء الطلاب', programs: 'البرامج', wheel: 'العجلة', 'free-codes': 'الأكواد المجانية', 'subscription-requests': 'طلبات الاشتراك', 'subscription-codes': 'أكواد الاشتراك', 'subscription-renewal-analysis': 'تحليل عدم التجديد', admins: 'حسابات الأدمن', analytics: 'تحليل الموقع', finance: 'الحسابات والرواتب', 'finance-payroll': 'الرواتب', 'finance-studio': 'حسابات الاستوديو', 'finance-application': 'حسابات التطبيق' };
 		const label = this.activeView === 'cms' ? `صفحة ${pageKey || this.selectedPageKey}` : labels[this.activeView] || this.activeView;
 		void this.adminApi.recordAdminPageView(`/admin${this.activeView === 'cms' ? `/${pageKey || this.selectedPageKey}` : `?view=${this.activeView}`}`, label).subscribe({ error: () => undefined });
 	}
@@ -527,6 +532,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'free-codes' && !this.auth.canAccessFeature('free-codes')) return;
 		if (view === 'subscription-requests' && !this.auth.canAccessFeature('subscription-requests')) return;
 		if (view === 'subscription-codes' && !this.auth.canAccessFeature('subscription-codes')) return;
+		if (view === 'subscription-renewal-analysis' && !this.auth.canAccessFeature('subscription-renewal-analysis')) return;
 		if (view === 'feedback' && !this.auth.canAccessFeature('feedback')) return;
 		if (view === 'analytics' && !this.auth.canAccessFeature('analytics') && this.adminUsername !== 'localadmin') return;
 		if (view === 'finance' && !this.auth.canAccessFeature('finance')) return;
@@ -535,8 +541,8 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'finance-application' && !this.auth.canAccessFeature('finance-application')) return;
 		if (view === 'finance' || view === 'finance-payroll' || view === 'finance-studio' || view === 'finance-application') this.financeMenuOpen = true;
 		if (view === 'wheel' || view === 'free-codes') this.engagementMenuOpen = true;
-		if (view === 'subscription-requests' || view === 'subscription-codes') this.subscriptionMenuOpen = true;
-		if (view !== 'cms' && view !== 'leads' && view !== 'customers' && view !== 'wheel' && view !== 'free-codes' && view !== 'subscription-requests' && view !== 'subscription-codes' && view !== 'feedback' && view !== 'analytics' && view !== 'finance' && view !== 'finance-payroll' && view !== 'finance-studio' && view !== 'finance-application' && this.auth.getRole() !== 'admin') return;
+		if (view === 'subscription-requests' || view === 'subscription-codes' || view === 'subscription-renewal-analysis') this.subscriptionMenuOpen = true;
+		if (view !== 'cms' && view !== 'leads' && view !== 'customers' && view !== 'wheel' && view !== 'free-codes' && view !== 'subscription-requests' && view !== 'subscription-codes' && view !== 'subscription-renewal-analysis' && view !== 'feedback' && view !== 'analytics' && view !== 'finance' && view !== 'finance-payroll' && view !== 'finance-studio' && view !== 'finance-application' && this.auth.getRole() !== 'admin') return;
 		if (this.activeView === view) {
 			this.closeSidebar();
 			return;
@@ -559,6 +565,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'free-codes') this.loadFreeCodeRequests();
 		if (view === 'subscription-requests') this.loadSubscriptionRequests();
 		if (view === 'subscription-codes') this.loadSubscriptionCampaigns();
+		if (view === 'subscription-renewal-analysis') this.loadSubscriptionRenewalCampaigns();
 		if (view === 'feedback') this.loadFeedback();
 		if (view === 'admins') this.loadAdminUsers();
 	}
@@ -1389,8 +1396,28 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	scheduleSubscriptionSearch(): void { if (this.subscriptionSearchTimer) clearTimeout(this.subscriptionSearchTimer); this.subscriptionSearchTimer = setTimeout(() => { this.subscriptionSearchTimer = undefined; this.searchSubscriptionRequests(); }, 250); }
 	resetSubscriptionFilters(): void { if (this.subscriptionSearchTimer) clearTimeout(this.subscriptionSearchTimer); this.subscriptionSearchTimer = undefined; this.subscriptionSearch = ''; this.subscriptionStatus = ''; this.subscriptionProgram = ''; this.subscriptionSupervisor = ''; this.subscriptionCampaignFilter = ''; this.subscriptionGroupType = ''; this.searchSubscriptionRequests(); }
 	onSubscriptionProgramChange(): void { if (this.subscriptionSupervisor && !this.subscriptionSupervisorOptions.includes(this.subscriptionSupervisor)) this.subscriptionSupervisor = ''; this.searchSubscriptionRequests(); }
-	setSubscriptionView(view: 'subscription-requests' | 'subscription-codes'): void { this.closeActionMenus(); this.activeView = view; this.closeSidebar(); void this.router.navigate(['/admin'], { queryParams: { view }, replaceUrl: true }); if (view === 'subscription-requests') this.loadSubscriptionRequests(); else this.loadSubscriptionCampaigns(); }
+	setSubscriptionView(view: 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis'): void { this.closeActionMenus(); this.activeView = view; this.closeSidebar(); void this.router.navigate(['/admin'], { queryParams: { view }, replaceUrl: true }); if (view === 'subscription-requests') this.loadSubscriptionRequests(); else if (view === 'subscription-codes') this.loadSubscriptionCampaigns(); else this.loadSubscriptionRenewalCampaigns(); }
 	loadSubscriptionCampaigns(): void { this.subscriptionCampaignDetailId = this.route.snapshot.queryParamMap.get('campaignId') || ''; this.adminApi.listSubscriptionCampaigns().subscribe({ next: result => { this.subscriptionCampaigns = result.data; this.subscriptionCampaignPage = Math.min(this.subscriptionCampaignPage, this.subscriptionCampaignPages); this.subscriptionCampaign = (this.subscriptionCampaignDetailId ? result.data.find(item => item.id === this.subscriptionCampaignDetailId) : null) || result.data.find(item => item.enabled && item.status === 'active') || result.data[0] || null; if (this.subscriptionCampaign) this.loadSubscriptionInventory(this.subscriptionCampaign.id); this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	loadSubscriptionRenewalCampaigns(): void { this.isLoadingSubscriptionRenewalAnalysis = true; this.adminApi.listSubscriptionCampaigns().pipe(finalize(() => { this.isLoadingSubscriptionRenewalAnalysis = false; this.refreshView(); })).subscribe({ next: result => { this.subscriptionCampaigns = result.data; const ordered = [...result.data].sort((a,b) => String(a.createdAt).localeCompare(String(b.createdAt))); this.subscriptionRenewalPreviousCampaigns = this.subscriptionRenewalPreviousCampaigns.length ? this.subscriptionRenewalPreviousCampaigns.slice(0, 1) : ordered.slice(0, -1).at(-1)?.id ? [ordered.slice(0, -1).at(-1)!.id] : []; this.subscriptionRenewalCurrentCampaign = this.subscriptionRenewalCurrentCampaign || ordered.at(-1)?.id || ''; if (this.subscriptionRenewalPreviousCampaigns.length && this.subscriptionRenewalCurrentCampaign && !this.subscriptionRenewalPreviousCampaigns.includes(this.subscriptionRenewalCurrentCampaign)) this.loadSubscriptionRenewalAnalysis(); }, error: err => this.handleApiError(err) }); }
+	setSubscriptionRenewalPreviousCampaign(campaignId: string): void { this.subscriptionRenewalPreviousCampaigns = campaignId ? [campaignId] : []; }
+	toggleSubscriptionRenewalPreviousCampaign(campaignId: string): void { this.subscriptionRenewalPreviousCampaigns = this.subscriptionRenewalPreviousCampaigns.includes(campaignId) ? this.subscriptionRenewalPreviousCampaigns.filter(id => id !== campaignId) : [...this.subscriptionRenewalPreviousCampaigns, campaignId]; }
+	isSubscriptionRenewalPreviousSelected(campaignId: string): boolean { return this.subscriptionRenewalPreviousCampaigns.includes(campaignId); }
+	toggleSubscriptionRenewalCampaignDropdown(): void { this.isSubscriptionRenewalCampaignDropdownOpen = !this.isSubscriptionRenewalCampaignDropdownOpen; }
+	clearSubscriptionRenewalPreviousCampaigns(): void { this.subscriptionRenewalPreviousCampaigns = []; }
+	subscriptionRenewalPreviousCampaignLabel(): string { const count = this.subscriptionRenewalPreviousCampaigns.filter(id => id !== this.subscriptionRenewalCurrentCampaign).length; return count ? `تم اختيار ${count} حملة سابقة` : 'اختار حملة أو أكثر'; }
+	loadSubscriptionRenewalAnalysis(): void { const previousIds = this.subscriptionRenewalPreviousCampaigns.filter(id => id !== this.subscriptionRenewalCurrentCampaign); this.subscriptionRenewalPreviousCampaigns = previousIds; if (!previousIds.length || !this.subscriptionRenewalCurrentCampaign) { this.errorMessage = 'اختار حملة جديدة وحملة أو أكثر سابقة مختلفة عنها.'; return; } this.isLoadingSubscriptionRenewalAnalysis = true; this.adminApi.getSubscriptionRenewalAnalysis(previousIds, this.subscriptionRenewalCurrentCampaign, this.subscriptionRenewalProgram).pipe(finalize(() => { this.isLoadingSubscriptionRenewalAnalysis = false; this.refreshView(); })).subscribe({ next: result => { this.subscriptionRenewalAnalysis = result; this.subscriptionRenewalPage = 1; this.selectedSubscriptionRenewalRow = null; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	get visibleSubscriptionRenewalRows(): SubscriptionRenewalRow[] { const rows = this.subscriptionRenewalAnalysis?.data || []; return this.subscriptionRenewalStatusFilter === 'all' ? rows : rows.filter(row => row.renewalStatus === this.subscriptionRenewalStatusFilter); }
+	get subscriptionRenewalPages(): number { return Math.max(Math.ceil(this.visibleSubscriptionRenewalRows.length / this.subscriptionRenewalPageSize), 1); }
+	get subscriptionRenewalPageNumbers(): PaginationItem[] { return this.buildPaginationItems(this.subscriptionRenewalPage, this.subscriptionRenewalPages); }
+	get pagedSubscriptionRenewalRows(): SubscriptionRenewalRow[] { const page = Math.min(this.subscriptionRenewalPage, this.subscriptionRenewalPages); const start = (page - 1) * this.subscriptionRenewalPageSize; return this.visibleSubscriptionRenewalRows.slice(start, start + this.subscriptionRenewalPageSize); }
+	get subscriptionRenewalPageEnd(): number { return Math.min(this.subscriptionRenewalPage * this.subscriptionRenewalPageSize, this.visibleSubscriptionRenewalRows.length); }
+	resetSubscriptionRenewalPage(): void { this.subscriptionRenewalPage = 1; }
+	setSubscriptionRenewalPage(page: number | string): void { if (typeof page !== 'number') return; this.subscriptionRenewalPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.subscriptionRenewalPages); }
+	selectSubscriptionRenewalRow(row: SubscriptionRenewalRow): void { this.selectedSubscriptionRenewalRow = row; this.isSubscriptionRenewalStudentModalOpen = true; this.subscriptionRenewalEditStatus = row.renewalStatus; this.subscriptionRenewalEditScore = Math.round(row.matchScore * 100); }
+	openSubscriptionRenewalOverride(row: SubscriptionRenewalRow): void { this.selectedSubscriptionRenewalRow = row; this.isSubscriptionRenewalStudentModalOpen = false; this.subscriptionRenewalEditStatus = row.renewalStatus; this.subscriptionRenewalEditScore = Math.round(row.matchScore * 100); }
+	closeSubscriptionRenewalStudent(): void { this.selectedSubscriptionRenewalRow = null; this.isSubscriptionRenewalStudentModalOpen = false; }
+	saveSubscriptionRenewalOverride(): void { const row = this.selectedSubscriptionRenewalRow; if (!row || !this.subscriptionRenewalCurrentCampaign || this.isSavingSubscriptionRenewalOverride) return; const score = Math.min(100, Math.max(0, Number(this.subscriptionRenewalEditScore) || 0)) / 100; this.isSavingSubscriptionRenewalOverride = true; this.adminApi.updateSubscriptionRenewalOverride(row.previous.requestId, this.subscriptionRenewalCurrentCampaign, this.subscriptionRenewalEditStatus, score).pipe(finalize(() => { this.isSavingSubscriptionRenewalOverride = false; this.refreshView(); })).subscribe({ next: result => { row.matchScore = result.score; row.renewalStatus = result.status as SubscriptionRenewalRow['renewalStatus']; row.renewalLabel = row.renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : row.renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد'; row.manualOverride = true; this.statusMessage = 'تم حفظ تعديل المطابقة.'; this.closeSubscriptionRenewalStudent(); this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	async exportSubscriptionRenewalAnalysis(): Promise<void> { const rows = this.visibleSubscriptionRenewalRows; if (!rows.length) { this.errorMessage = 'لا توجد نتائج لتصديرها.'; return; } const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('تحليل عدم التجديد'); sheet.views = [{ rightToLeft: true }]; sheet.columns = [{ header: 'اسم الطالب', key: 'name', width: 28 }, { header: 'واتساب', key: 'whatsapp', width: 18 }, { header: 'المدرسة', key: 'school', width: 24 }, { header: 'المعادلة', key: 'program', width: 28 }, { header: 'الحالة', key: 'status', width: 28 }, { header: 'درجة المطابقة', key: 'score', width: 16 }, { header: 'سبب المطابقة', key: 'reasons', width: 48 }, { header: 'الحملات السابقة', key: 'history', width: 60 }]; sheet.addRows(rows.map(row => ({ name: row.previous.name, whatsapp: row.previous.whatsapp, school: row.previous.school, program: row.previous.program, status: row.renewalLabel, score: `${Math.round(row.matchScore * 100)}%`, reasons: row.matchReasons.join(' · ') || 'لم يظهر تطابق قوي', history: row.history.map(item => `${item.monthLabel || item.campaignName || 'حملة'} — ${item.program}`).join(' | ') }))); sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '5B43C9' } }; const buffer = await workbook.xlsx.writeBuffer(); const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `تحليل-عدم-التجديد-${new Date().toISOString().slice(0, 10)}.xlsx`; anchor.click(); URL.revokeObjectURL(url); }
 	get pagedSubscriptionCampaigns(): SubscriptionCampaign[] { const start = (this.subscriptionCampaignPage - 1) * this.subscriptionCampaignPageSize; return this.subscriptionCampaigns.slice(start, start + this.subscriptionCampaignPageSize); }
 	get subscriptionCampaignPages(): number { return Math.max(1, Math.ceil(this.subscriptionCampaigns.length / this.subscriptionCampaignPageSize)); }
 	get subscriptionCampaignPageNumbers(): PaginationItem[] { return this.buildPaginationItems(this.subscriptionCampaignPage, this.subscriptionCampaignPages); }
@@ -1715,7 +1742,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 			result.push({ group: page.group, pages: [page] });
 			return result;
 		}, []);
-		const canAccessSubscriptionAdmin = this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes');
+		const canAccessSubscriptionAdmin = this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes') || this.auth.canAccessFeature('subscription-renewal-analysis');
 		if (canAccessSubscriptionAdmin && !groups.some(item => item.group === 'الاشتراكات')) groups.push({ group: 'الاشتراكات', pages: [] });
 		return groups;
 	}
@@ -1734,7 +1761,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	}
 
 	private resolveDataView(value: string | null): AdminDataView | null {
-		const allowed: AdminDataView[] = ['overview', 'leads', 'customers', 'feedback', 'programs', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'admins', 'analytics', 'finance', 'finance-payroll', 'finance-studio', 'finance-application'];
+		const allowed: AdminDataView[] = ['overview', 'leads', 'customers', 'feedback', 'programs', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'subscription-renewal-analysis', 'admins', 'analytics', 'finance', 'finance-payroll', 'finance-studio', 'finance-application'];
 		if (!value || !allowed.includes(value as AdminDataView)) return null;
 		const view = value as AdminDataView;
 		if (this.employeeAccount && !this.canManageEmployees && view !== 'finance-payroll') return null;
@@ -1743,6 +1770,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'free-codes') return this.auth.canAccessFeature('free-codes') ? view : null;
 		if (view === 'subscription-requests') return this.auth.canAccessFeature('subscription-requests') ? view : null;
 		if (view === 'subscription-codes') return this.auth.canAccessFeature('subscription-codes') ? view : null;
+		if (view === 'subscription-renewal-analysis') return this.auth.canAccessFeature('subscription-renewal-analysis') ? view : null;
 		if (view === 'overview' || view === 'programs' || view === 'admins') {
 			return this.auth.getRole() === 'admin' ? view : null;
 		}
@@ -1766,6 +1794,6 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 
 	canAccessPage(pageKey: string): boolean { return this.auth.canAccessPage(pageKey); }
 
-	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'feedback' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { return this.auth.canAccessFeature(feature); }
+	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'feedback' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { return this.auth.canAccessFeature(feature); }
 	canAccessCustomerPermission(_permission: string): boolean { return this.auth.canAccessFeature('customers'); }
 }
