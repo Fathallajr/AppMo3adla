@@ -347,46 +347,7 @@ img {
   }
 }
 
-/* TheYearofHandicrafts font family */
-@font-face {
-  font-family: 'TheYearofHandicrafts';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('./assets/fonts/TheYearofHandicrafts-Regular.otf') format('opentype');
-}
-
-@font-face {
-  font-family: 'TheYearofHandicrafts';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('./assets/fonts/TheYearofHandicrafts-Medium.otf') format('opentype');
-}
-
-@font-face {
-  font-family: 'TheYearofHandicrafts';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('./assets/fonts/TheYearofHandicrafts-SemiBold.otf') format('opentype');
-}
-
-@font-face {
-  font-family: 'TheYearofHandicrafts';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('./assets/fonts/TheYearofHandicrafts-Bold.otf') format('opentype');
-}
-
-@font-face {
-  font-family: 'TheYearofHandicrafts';
-  font-style: normal;
-  font-weight: 900;
-  font-display: swap;
-  src: url('./assets/fonts/TheYearofHandicrafts-Black.otf') format('opentype');
-}
+/* IBM Plex Sans Arabic is loaded from Google Fonts in src/index.html. */
 
 /* Import custom animations */
 @import './app/shared/styles/animations.css';
@@ -395,9 +356,9 @@ html[lang="ar"][dir="rtl"] body {
   @apply bg-slate-50 text-slate-900 font-cairo antialiased;
 }
 
-/* Typography scale using the available TheYearofHandicrafts weights */
+/* Typography scale using IBM Plex Sans Arabic weights */
 body {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   font-weight: 400;
   line-height: 1.75;
 }
@@ -427,7 +388,7 @@ input,
 select,
 textarea,
 a {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 button,
@@ -468,16 +429,16 @@ nav h3,
 nav h4,
 nav h5,
 nav h6 {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Force TheYearofHandicrafts on all navbar states */
+/* Force IBM Plex Sans Arabic on all navbar states */
 nav a:link,
 nav a:visited,
 nav a:hover,
 nav a:active,
 nav a:focus {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override Tailwind font classes in navbar */
@@ -495,12 +456,12 @@ nav .font-medium,
 nav .font-semibold,
 nav .font-bold,
 nav .font-extrabold {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Nuclear option - force TheYearofHandicrafts everywhere */
+/* Nuclear option - force IBM Plex Sans Arabic everywhere */
 * {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* The navbar floats over every route: keep page backgrounds at the top,

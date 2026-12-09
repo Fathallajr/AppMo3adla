@@ -1,5 +1,5 @@
 :host { display: block; --req-navy: #111c3a; --req-muted: #64748b; --req-orange: #f97316; }
-.requirements-page { min-height: 100vh; padding: 2.5rem 1rem 5rem; color: var(--req-navy); background: transparent; font-family: 'TheYearofHandicrafts', sans-serif; }
+.requirements-page { min-height: 100vh; padding: 2.5rem 1rem 5rem; color: var(--req-navy); background: transparent; font-family: 'IBM Plex Sans Arabic', sans-serif; }
 .requirements-page * { box-sizing: border-box; }
 .requirements-shell { width: min(100%, 1060px); margin: 0 auto; }
 .requirements-hero { position: relative; display: flex; min-height: 17rem; align-items: center; justify-content: space-between; gap: 2rem; overflow: hidden; padding: clamp(2rem, 5vw, 4rem); border-radius: 1.75rem; color: #fff; background: linear-gradient(120deg, #0f172a, #172554 58%, #1d4ed8); box-shadow: 0 25px 55px rgba(15,23,42,.16); }

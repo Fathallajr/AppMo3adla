@@ -102,8 +102,9 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	};
 	leads: Lead[] = [];
 	customers: Customer[] = [];
-	customersPage = 1; customersPages = 1; customerPageNumbers: PaginationItem[] = [1]; customersTotal = 0; customerSearch = ''; customerStatus = ''; isLoadingCustomers = false; private customersLoaded = false;
+	customersPage = 1; customersPages = 1; customerPageNumbers: PaginationItem[] = [1]; customersTotal = 0; customerSearch = ''; customerStatus = ''; isLoadingCustomers = false; customersLoaded = false;
 	readonly customerStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
+	readonly customerSlaHours = 24;
 	customerPendingDeletion: Customer | null = null; customerPendingView: Customer | null = null; customerPendingNote: Customer | null = null; customerPendingReadNote: Customer | null = null; customerPendingEdit: Customer | null = null; customerEditName = ''; customerEditPhone = ''; customerNoteDraft = ''; isSavingCustomerNote = false; isSavingCustomerEdit = false;
 	openCustomerActionMenuId: string | null = null;
 	get openCustomerAction(): Customer | null { return this.customers.find(customer => customer.id === this.openCustomerActionMenuId) || null; }
@@ -221,6 +222,10 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	feedbackPages = 1;
 	feedbackPageNumbers: PaginationItem[] = [1];
 	feedbackTotal = 0;
+	analyticsTotal: number | null = null;
+	schoolsTotal: number | null = null;
+	newsTotal: number | null = null;
+	private sidebarCountsLoaded = false;
 	readonly expandedFeedbackIds = new Set<string>();
 	readonly expandedSubscriptionSchoolIds = new Set<string>();
 	feedbackSearch = '';
@@ -248,7 +253,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	isLoadingWheelClaims = false;
 	private overviewLoaded = false;
 	private overviewRequestId = 0;
-	private leadsLoaded = false;
+	leadsLoaded = false;
 	private programsLoaded = false;
 	private wheelClaimsLoaded = false;
 	private adminUsersLoaded = false;
@@ -387,8 +392,8 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.adminUsername = this.auth.getUsername();
 		if (this.auth.isAuthenticated()) {
 			this.auth.loadCurrentUser().subscribe({
-				next: user => { this.adminUsername = user.username || this.adminUsername; if (this.adminUsername === 'localadmin') this.subscriptionMenuOpen = true; this.authStateReady = true; this.syncRouteState(); this.refreshView(); },
-				error: () => { this.authStateReady = true; this.syncRouteState(); this.refreshView(); }
+				next: user => { this.adminUsername = user.username || this.adminUsername; if (this.adminUsername === 'localadmin') this.subscriptionMenuOpen = true; this.authStateReady = true; this.syncRouteState(); void this.loadSidebarCounts(); this.refreshView(); },
+				error: () => { this.authStateReady = true; this.syncRouteState(); void this.loadSidebarCounts(); this.refreshView(); }
 			});
 		} else {
 			this.authStateReady = true;
@@ -407,6 +412,43 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 			if (!this.authStateReady || !this.routeStateReady) return;
 			this.syncRouteState();
 		});
+	}
+
+	private async loadSidebarCounts(): Promise<void> {
+		if (this.sidebarCountsLoaded || this.auth.getRole() !== 'admin') return;
+		this.sidebarCountsLoaded = true;
+		try {
+			if (this.auth.canAccessFeature('analytics')) {
+				const today = new Date().toISOString().slice(0, 10);
+				const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+				const analytics = await firstValueFrom(this.adminApi.getAnalyticsSummary(from, today));
+				this.analyticsTotal = Number(analytics.sessions || 0);
+			}
+			if (this.fullAdminAccount || this.canAccessPage('schools')) {
+				const schools = await firstValueFrom(this.contentService.loadPageState<any>('schools', { items: DEFAULT_SCHOOLS }, { emitFallback: true }));
+				this.schoolsTotal = Array.isArray(schools?.items) ? schools.items.length : 0;
+			}
+			if (this.fullAdminAccount || this.canAccessPage('news-equation')) {
+				const news = await firstValueFrom(this.contentService.loadPageState<any>('news-equation', cmsPageDefaults['news-equation'], { emitFallback: true }));
+				this.newsTotal = Array.isArray(news?.items) ? news.items.length : 0;
+			}
+			if (this.auth.canAccessFeature('wheel')) {
+				const wheel = await firstValueFrom(this.adminApi.listWheelClaims({ page: 1, limit: 1 }));
+				this.wheelTotal = wheel.pagination?.total ?? wheel.total ?? 0;
+			}
+			if (this.auth.canAccessFeature('free-codes')) {
+				const freeCodes = await firstValueFrom(this.adminApi.listFreeCodeRequests(1, 1));
+				this.freeCodeTotal = freeCodes.pagination?.total ?? freeCodes.total ?? 0;
+			}
+			if (this.auth.canAccessFeature('subscription-requests')) {
+				const subscriptions = await firstValueFrom(this.adminApi.listSubscriptionRequests({ page: 1, limit: 1 }));
+				this.subscriptionTotal = subscriptions.pagination?.total ?? subscriptions.total ?? 0;
+			}
+		} catch {
+			// Sidebar badges must never prevent the main admin view from loading.
+		} finally {
+			this.refreshView();
+		}
 	}
 
 	ngOnDestroy(): void {
@@ -441,6 +483,9 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 				if (this.activeView === 'overview') this.loadOverview();
 				if (this.activeView === 'leads') this.loadLeads();
 				if (this.activeView === 'customers') this.loadCustomers();
+				// Keep the sidebar badges useful on every admin view.
+				if (this.auth.canAccessFeature('leads') && this.activeView !== 'leads') this.loadLeads();
+				if (this.auth.canAccessFeature('customers') && this.activeView !== 'customers') this.loadCustomers();
 				if (this.activeView === 'feedback') this.loadFeedback();
 				if (this.activeView === 'programs') this.loadPrograms();
 				if (this.activeView === 'wheel') this.loadWheelClaims();
@@ -772,6 +817,16 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	changeCustomerPage(page: number): void { this.goToCustomerPage(page); }
 	goToCustomerPage(page: number | string): void { if (typeof page !== 'number') return; const nextPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.customersPages); if (nextPage === this.customersPage && this.customersLoaded) return; this.customersPage = nextPage; this.loadCustomers(true); }
 	formatCustomerStatus(status: string): string { return this.leadStatusLabels[status] || status || 'غير محدد'; }
+	get customerNewCount(): number { return this.customers.filter(customer => customer.status === 'new').length; }
+	get customerFollowUpCount(): number { return this.customers.filter(customer => customer.status === 'follow_up' || customer.status === 'no_response').length; }
+	get customerSlaLateCount(): number {
+		const cutoff = Date.now() - this.customerSlaHours * 60 * 60 * 1000;
+		return this.customers.filter(customer => {
+			if (customer.status !== 'new') return false;
+			const createdAt = Date.parse(customer.createdAt);
+			return Number.isFinite(createdAt) && createdAt < cutoff;
+		}).length;
+	}
 	openCustomerImportInstructions(): void { this.customerImportInstructionsOpen = true; this.refreshView(); }
 	closeCustomerImportInstructions(): void { this.customerImportInstructionsOpen = false; }
 	importCustomers(event: Event): void {

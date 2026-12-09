@@ -34,11 +34,18 @@
 			<span class="stories-heading__count">{{ stories.length }} قصة متاحة</span>
 		</div>
 		<div class="stories-grid" @staggerList>
-			<a *ngFor="let story of stories; let i = index" class="story-card" [routerLink]="['/success-stories', story.id]">
-				<div class="story-card__image"><img [src]="story.image" [alt]="'قصة نجاح ' + story.name" loading="lazy" decoding="async" onerror="this.src='/assets/logo.webp'"><span class="story-card__number">{{ i + 1 }}</span></div>
+			<a *ngFor="let story of paginatedStories; let i = index" class="story-card" [routerLink]="['/success-stories', story.id]">
+				<div class="story-card__image"><img [src]="story.image" [alt]="'قصة نجاح ' + story.name" loading="lazy" decoding="async" onerror="this.src='/assets/logo.webp'"><span class="story-card__number">{{ (currentPage - 1) * pageSize + i + 1 }}</span></div>
 				<div class="story-card__body"><div class="story-card__meta"><span>{{ story.honorific }}</span><i></i><span>تجربة حقيقية</span></div><h3>{{ story.name }}</h3><p class="story-card__result">{{ story.result }}</p><p class="story-card__quote">{{ story.summary }}</p><span class="story-card__button">اقرأ قصته <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span></div>
 			</a>
 		</div>
+		<nav *ngIf="totalPages > 1" class="stories-pagination" aria-label="صفحات قصص النجاح">
+			<button type="button" class="stories-pagination__arrow" (click)="goToPage(currentPage - 1)" [disabled]="currentPage === 1" aria-label="الصفحة السابقة">السابق</button>
+			<div class="stories-pagination__pages">
+				<button *ngFor="let page of pageNumbers" type="button" [class.is-active]="page === currentPage" [attr.aria-current]="page === currentPage ? 'page' : null" [attr.aria-label]="'الصفحة ' + page" (click)="goToPage(page)">{{ page }}</button>
+			</div>
+			<button type="button" class="stories-pagination__arrow" (click)="goToPage(currentPage + 1)" [disabled]="currentPage === totalPages" aria-label="الصفحة التالية">التالي</button>
+		</nav>
 	</section>
 </main>
 <main *ngIf="!isPageVisible" class="success-page" dir="rtl"><section class="success-hero"><div class="success-hero__content"><h1 class="success-hero__title">الصفحة غير متاحة حاليًا</h1><p class="success-hero__text">تابعنا لمعرفة موعد عودة قصص النجاح.</p></div></section></main>

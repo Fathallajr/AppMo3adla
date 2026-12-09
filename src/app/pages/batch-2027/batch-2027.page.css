@@ -1,4 +1,4 @@
-:host { display: block; font-family: 'TheYearofHandicrafts', sans-serif; color: #111b38; }
+:host { display: block; font-family: 'IBM Plex Sans Arabic', sans-serif; color: #111b38; }
 .batch-page { overflow-x: clip; overflow-y: visible; background: #f7faff; }
 .batch-container { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
 .batch-hero { position: relative; min-height: 640px; background: radial-gradient(circle at 15% 20%, rgba(255, 121, 23, .3), transparent 30%), linear-gradient(135deg, #101c42 0%, #1d2e69 58%, #122450 100%); color: #fff; isolation: isolate; }

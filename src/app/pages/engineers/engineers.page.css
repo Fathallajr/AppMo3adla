@@ -10,7 +10,7 @@
 		radial-gradient(circle at 92% 52%, rgba(17, 28, 58, .08), transparent 28rem),
 		#f7f9fc;
 	color: #111c3a;
-	font-family: 'TheYearofHandicrafts', sans-serif;
+	font-family: 'IBM Plex Sans Arabic', sans-serif;
 }
 
 .engineers-page::before {
@@ -37,7 +37,7 @@
 
 .engineers-page * {
 	box-sizing: border-box;
-	font-family: 'TheYearofHandicrafts', sans-serif;
+	font-family: 'IBM Plex Sans Arabic', sans-serif;
 }
 
 .engineers-page > * {

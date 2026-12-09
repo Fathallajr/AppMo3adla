@@ -1,10 +1,10 @@
 /* ULTIMATE CAIRO FONT FIX - NUCLEAR OPTION */
 
-/* Import TheYearofHandicrafts font directly */
+/* Import IBM Plex Sans Arabic font directly */
 
 /* FORCE CAIRO ON EVERYTHING - NO EXCEPTIONS */
 * {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* NUCLEAR FONT OVERRIDE - FORCE CAIRO EVERYWHERE */
@@ -23,16 +23,16 @@ nav h3,
 nav h4,
 nav h5,
 nav h6 {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   font-weight: inherit !important;
 }
 
-/* Force TheYearofHandicrafts on all text content */
+/* Force IBM Plex Sans Arabic on all text content */
 nav a,
 nav button,
 nav span,
 nav div {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override any Tailwind font classes */
@@ -46,7 +46,7 @@ nav .text-lg,
 nav .text-xl,
 nav .text-2xl,
 nav .text-xs {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 nav,
@@ -60,7 +60,7 @@ nav ul,
 nav svg,
 nav path,
 nav text {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override ALL possible font classes */
@@ -78,18 +78,18 @@ nav text {
 .text-sm,
 .text-base,
 .text-xs {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override Tailwind utilities */
 [class*="font-"],
 [class*="text-"] {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Force on inline styles */
 [style] {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Essential navbar styles */
@@ -114,24 +114,24 @@ nav ul li a, nav ul li button {
   position: relative;
   color: #64748b;
   font-weight: 500;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   overflow: hidden;
 }
 
-/* Force TheYearofHandicrafts on all navbar links */
+/* Force IBM Plex Sans Arabic on all navbar links */
 nav a {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Force TheYearofHandicrafts on all navbar buttons */
+/* Force IBM Plex Sans Arabic on all navbar buttons */
 nav button {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Force TheYearofHandicrafts on all navbar spans */
+/* Force IBM Plex Sans Arabic on all navbar spans */
 nav span {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Navbar link hover effect - clean and modern */
@@ -162,7 +162,7 @@ nav span {
   box-shadow: 0 4px 6px -1px rgba(22, 163, 74, 0.3);
   color: white !important;
   font-weight: 600;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   position: relative;
   overflow: hidden;
@@ -183,7 +183,7 @@ nav span {
   box-shadow: 0 4px 6px -1px rgba(234, 88, 12, 0.3);
   color: white !important;
   font-weight: 600;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   position: relative;
   overflow: hidden;
@@ -207,7 +207,7 @@ nav span {
 .mobile-nav-link {
   color: #64748b;
   font-weight: 500;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   animation: slideInDown 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
   border-radius: 0.5rem;
@@ -258,7 +258,7 @@ nav span {
   background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
   color: white !important;
   font-weight: 600;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   margin: 0.5rem 0;
   animation: slideInDown 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
   animation-delay: 0.1s;
@@ -298,7 +298,7 @@ nav span {
   background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
   color: white !important;
   font-weight: 600;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   margin: 0.5rem 0;
   animation: slideInDown 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
   animation-delay: 0.2s;
@@ -507,7 +507,7 @@ body nav a,
 body nav button,
 body nav span,
 body nav div {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Slightly emphasize the brand name in the navbar. */
@@ -658,7 +658,7 @@ nav a[routerLink],
 nav button[class],
 nav span[class],
 nav div[class] {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* FORCE CAIRO ON ALL NAVBAR ELEMENTS - NUCLEAR OPTION */
@@ -669,15 +669,15 @@ nav div,
 nav li,
 nav ul,
 nav * {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Force TheYearofHandicrafts on all text elements */
+/* Force IBM Plex Sans Arabic on all text elements */
 nav a:not([class*="btn"]),
 nav button:not([class*="btn"]),
 nav span,
 nav div {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override Tailwind classes specifically */
@@ -689,21 +689,21 @@ nav .font-medium,
 nav .font-semibold,
 nav .font-bold,
 nav .font-extrabold {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
-/* Force TheYearofHandicrafts on all links regardless of state */
+/* Force IBM Plex Sans Arabic on all links regardless of state */
 nav a:link,
 nav a:visited,
 nav a:hover,
 nav a:active,
 nav a:focus {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Override any inherited fonts */
 nav * {
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 /* Dropdown styles */
@@ -737,7 +737,7 @@ nav * {
   color: #374151;
   text-decoration: none;
   transition: all 0.2s ease-in-out;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
 }
 
 .dropdown-item:hover {
@@ -763,7 +763,7 @@ nav * {
   color: #374151;
   text-decoration: none;
   transition: all 0.2s ease-in-out;
-  font-family: 'TheYearofHandicrafts', sans-serif !important;
+  font-family: 'IBM Plex Sans Arabic', sans-serif !important;
   border-radius: 0.375rem;
   margin: 0.125rem 0;
 }

@@ -8,7 +8,7 @@
 		radial-gradient(circle at 88% 58%, rgba(17, 28, 58, .07), transparent 28rem),
 		#f7f9fc;
 	color: #111c3a;
-	font-family: 'TheYearofHandicrafts', sans-serif;
+	font-family: 'IBM Plex Sans Arabic', sans-serif;
 }
 
 .story-detail-page::before {
@@ -23,7 +23,7 @@
 
 .story-detail-page * {
 	box-sizing: border-box;
-	font-family: 'TheYearofHandicrafts', sans-serif;
+	font-family: 'IBM Plex Sans Arabic', sans-serif;
 }
 
 .story-detail-page > * {
