@@ -26,7 +26,7 @@ export class EngineersPageComponent implements OnInit {
 		{ id: 5, image: 'assets/arabic-3.webp', alt: 'د/ عمر أحمد عبد الفتاح', subject: 'English', description: 'أستاذ اللغة الإنجليزية', youtubeUrl: '' }
   ];
   englishTeachers = [
-    { name: 'المهندس/ أحمد علي', subject: 'Math 1 / Math 2', image: 'assets/english-7.webp', youtubeLinks: [{ label: 'Math 1', url: 'https://youtu.be/2xS9MoAlNZw?si=pSV2ek_89IqO7Whx' }, { label: 'Math 2', url: 'https://youtu.be/2hMEXq3QYzo?si=Z_iUjR3MY-7y7fKi' }] },
+    { name: 'المهندس/ مصطفى البطران', subject: 'Math 1 / Math 2', image: 'assets/english-mustafa.webp', youtubeLinks: [{ label: 'Math 1', url: 'https://youtu.be/2xS9MoAlNZw?si=pSV2ek_89IqO7Whx' }, { label: 'Math 2', url: 'https://youtu.be/2hMEXq3QYzo?si=Z_iUjR3MY-7y7fKi' }] },
     { name: 'المهندس/ محمود الطرابيشي', subject: 'English', image: 'assets/english-10.webp', youtubeLinks: [{ label: 'English', url: 'https://youtu.be/K3Ze_e8IFDE?si=SIpLr2StHzyH_GQJ' }] },
     { name: 'المهندس/ محمد ماهر', subject: 'Mechanics', image: 'assets/english-6.webp', youtubeLinks: [{ label: 'Mechanics', url: 'https://youtu.be/bjQxp8uwZeo?si=rKMj8t3Gg55TGMZi' }] },
     { name: 'المهندس/ محمد نبيل', subject: 'Chemistry', image: 'assets/english-8.webp', youtubeLinks: [{ label: 'Chemistry', url: 'https://youtu.be/FNy4Pw4PcYM?si=ReG1X6S57W_AzAcA' }] },
