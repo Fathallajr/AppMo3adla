@@ -79,7 +79,7 @@ export class AdminApiService {
 	}
 	updateLead(id: string, payload: Partial<Lead>): Observable<Lead> { return this.http.patch<Lead>(`${this.base}/admin/leads/${id}`, payload); }
 	deleteLead(id: string): Observable<void> { return this.http.delete<void>(`${this.base}/admin/leads/${id}`); }
-	listCustomers(search = '', status = '', page = 1, limit = 20): Observable<{ data: Customer[]; pagination: { page: number; limit: number; total: number; pages: number } }> {
+	listCustomers(search = '', status = '', page = 1, limit = 20): Observable<{ data: Customer[]; pagination: { page: number; limit: number; total: number; pages: number }; summary?: { total: number; newCount: number; followUpCount: number; interestedCount: number; slaLateCount: number } }> {
 		let params = new HttpParams().set('page', page).set('limit', limit); if (search) params = params.set('search', search); if (status) params = params.set('status', status);
 		return this.http.get<{ data: Customer[]; pagination: { page: number; limit: number; total: number; pages: number } }>(`${this.base}/admin/customers`, { params });
 	}

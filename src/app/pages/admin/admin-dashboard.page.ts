@@ -103,6 +103,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	leads: Lead[] = [];
 	customers: Customer[] = [];
 	customersPage = 1; customersPages = 1; customerPageNumbers: PaginationItem[] = [1]; customersTotal = 0; customerSearch = ''; customerStatus = ''; isLoadingCustomers = false; customersLoaded = false;
+	customersInterestedCount = 0;
 	readonly customerStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
 	readonly customerSlaHours = 24;
 	customerPendingDeletion: Customer | null = null; customerPendingView: Customer | null = null; customerPendingNote: Customer | null = null; customerPendingReadNote: Customer | null = null; customerPendingEdit: Customer | null = null; customerEditName = ''; customerEditPhone = ''; customerNoteDraft = ''; isSavingCustomerNote = false; isSavingCustomerEdit = false;
@@ -821,7 +822,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	loadCustomers(force = false): void {
 		if ((this.isLoadingCustomers && !force) || (this.customersLoaded && !force)) return;
 		this.isLoadingCustomers = true; this.adminApi.listCustomers(this.customerSearch.trim(), this.customerStatus, this.customersPage, 20).pipe(timeout({ each: 15000 }), finalize(() => { this.isLoadingCustomers = false; this.refreshView(); })).subscribe({
-			next: result => { this.customers = result.data; this.customersTotal = result.pagination.total; this.customersPages = result.pagination.pages || 1; this.customerPageNumbers = this.buildPaginationItems(this.customersPage, this.customersPages); this.customersLoaded = true; this.statusMessage = 'تم تحديث بيانات العملاء.'; this.refreshView(); },
+			next: result => { this.customers = result.data; this.customersTotal = result.pagination.total; this.customersPages = result.pagination.pages || 1; this.customerPageNumbers = this.buildPaginationItems(this.customersPage, this.customersPages); this.customersInterestedCount = result.summary?.interestedCount ?? this.customers.filter(customer => customer.status === 'interested').length; this.customersLoaded = true; this.statusMessage = 'تم تحديث بيانات العملاء.'; this.refreshView(); },
 			error: err => this.handleApiError(err)
 		});
 	}

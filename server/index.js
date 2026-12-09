@@ -1332,7 +1332,9 @@ app.get('/api/admin/customers', requireAdmin, requirePermission('customers:read'
 	const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
 	const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
 	const customers = filterCustomers(await database.listCustomers(), req);
-	res.json({ data: customers.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: customers.length, pages: Math.ceil(customers.length / limit) || 1 } });
+	const customerSlaCutoff = Date.now() - 24 * 60 * 60 * 1000;
+	const summary = { total: customers.length, newCount: customers.filter(customer => customer.status === 'new').length, followUpCount: customers.filter(customer => customer.status === 'follow_up' || customer.status === 'no_response').length, interestedCount: customers.filter(customer => customer.status === 'interested').length, slaLateCount: customers.filter(customer => customer.status === 'new' && Date.parse(customer.createdAt) < customerSlaCutoff).length };
+	res.json({ data: customers.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: customers.length, pages: Math.ceil(customers.length / limit) || 1 }, summary });
 });
 
 app.get('/api/admin/customers/export', requireAdmin, requirePermission('customers:export'), async (req, res) => {
