@@ -6,7 +6,7 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        cairo: ['TheYearofHandicrafts', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        cairo: ['IBM Plex Sans Arabic', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
         primary: '#ff4d00',
