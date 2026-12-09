@@ -1186,7 +1186,14 @@ app.get('/api/admin/leads', requireAdmin, requirePermission('leads:read'), async
 	if (to) leads = leads.filter(lead => String(lead.createdAt || '').slice(0, 10) <= to);
 	if (search) leads = leads.filter(lead => [lead.name, lead.whatsapp, lead.school, lead.program, lead.source, lead.attribution?.platform, lead.attribution?.campaign].some(value => String(value || '').toLowerCase().includes(search)));
 	const total = leads.length;
-	res.json({ data: leads.slice((page - 1) * limit, page * limit), pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
+	const slaCutoff = Date.now() - 24 * 60 * 60 * 1000;
+	const summary = {
+		total,
+		newCount: leads.filter(lead => lead.status === 'new').length,
+		followUpCount: leads.filter(lead => lead.status === 'follow_up' || lead.status === 'no_response').length,
+		slaLateCount: leads.filter(lead => lead.status === 'new' && Date.parse(lead.createdAt) < slaCutoff).length
+	};
+	res.json({ data: leads.slice((page - 1) * limit, page * limit), pagination: { page, limit, total, pages: Math.ceil(total / limit) }, summary });
 });
 
 app.get('/api/admin/leads/export', requireAdmin, requirePermission('leads:read'), async (req, res) => {

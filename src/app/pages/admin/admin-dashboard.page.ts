@@ -288,6 +288,10 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	leadsPages = 1;
 	leadPageNumbers: PaginationItem[] = [1];
 	leadsTotal = 0;
+	leadsNewCount = 0;
+	leadsFollowUpCount = 0;
+	leadsSlaLateCount = 0;
+	readonly leadsSlaHours = 24;
 	leadStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
 	readonly leadStatusLabels: Record<string, string> = { new: 'جديد', batch_28: 'دفعة 28', contacted: 'مكثف', no_response: 'لم يرد', interested: 'مهتم', registered: 'مسجل', free_code: 'كود مجاني', not_interested: 'غير مهتم', follow_up: 'متابعة', closed: 'مغلق', converted: 'تم التحويل' };
 	programDraft: Partial<Program> = { name: '', slug: '', category: '', language: 'ar', price: 0, enrollmentStatus: 'open', isActive: true };
@@ -797,6 +801,9 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 				this.leadsPages = result.pagination.pages || 1;
 				this.leadPageNumbers = this.buildPaginationItems(this.leadsPage, this.leadsPages);
 				this.leadsTotal = result.pagination.total;
+				this.leadsNewCount = result.summary?.newCount ?? 0;
+				this.leadsFollowUpCount = result.summary?.followUpCount ?? 0;
+				this.leadsSlaLateCount = result.summary?.slaLateCount ?? 0;
 				this.leadsLoaded = true;
 				this.isLoadingLeads = false;
 				this.statusMessage = 'تم تحديث بيانات الليدز بنجاح.';

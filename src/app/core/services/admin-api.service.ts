@@ -60,7 +60,7 @@ export class AdminApiService {
 	getAnalyticsSessionDetails(id: string): Observable<any> { return this.http.get<any>(`${this.base}/admin/analytics/sessions/${encodeURIComponent(id)}`).pipe(timeout({ first: 10000 })); }
 	getSiteMode(): Observable<SiteMode> { return this.http.get<SiteMode>(`${this.base}/admin/site-mode`); }
 	setSiteMaintenance(maintenance: boolean): Observable<SiteMode> { return this.http.patch<SiteMode>(`${this.base}/admin/site-mode`, { maintenance }); }
-	listLeads(search = '', status = '', source = '', program = '', from = '', to = '', page = 1, limit = 20, platform = '', campaign = ''): Observable<{ data: Lead[]; pagination: { page: number; limit: number; total: number; pages: number } }> {
+	listLeads(search = '', status = '', source = '', program = '', from = '', to = '', page = 1, limit = 20, platform = '', campaign = ''): Observable<{ data: Lead[]; pagination: { page: number; limit: number; total: number; pages: number }; summary?: { total: number; newCount: number; followUpCount: number; slaLateCount: number } }> {
 		let params = new HttpParams().set('page', page).set('limit', limit);
 		if (search) params = params.set('search', search);
 		if (status) params = params.set('status', status);
