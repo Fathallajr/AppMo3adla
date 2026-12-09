@@ -234,7 +234,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	readonly feedbackStatusLabels: Record<string, string> = { new: 'جديد', reviewed: 'تمت المراجعة', published: 'منشور', archived: 'مؤرشف' };
 	isLoadingFeedback = false;
 	isLoadingOverview = false;
-	private feedbackLoaded = false;
+	feedbackLoaded = false;
 	adminUsers: AdminUser[] = [];
 	adminUserDraft = { username: '', password: '', permissions: [] as string[] };
 	isAdminUserCreateOpen = false;
@@ -418,6 +418,11 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (this.sidebarCountsLoaded || this.auth.getRole() !== 'admin') return;
 		this.sidebarCountsLoaded = true;
 		try {
+			if (this.auth.canAccessFeature('feedback')) {
+				const feedback = await firstValueFrom(this.adminApi.listFeedback('', '', 1, 1));
+				this.feedbackTotal = feedback.pagination?.total ?? feedback.data?.length ?? 0;
+				this.feedbackLoaded = true;
+			}
 			if (this.auth.canAccessFeature('analytics')) {
 				const today = new Date().toISOString().slice(0, 10);
 				const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
