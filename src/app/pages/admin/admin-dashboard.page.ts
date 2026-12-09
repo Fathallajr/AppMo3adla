@@ -422,43 +422,58 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	private async loadSidebarCounts(): Promise<void> {
 		if (this.sidebarCountsLoaded || this.auth.getRole() !== 'admin') return;
 		this.sidebarCountsLoaded = true;
+		const tasks: Promise<unknown>[] = [];
 		try {
 			if (this.auth.canAccessFeature('feedback')) {
-				const feedback = await firstValueFrom(this.adminApi.listFeedback('', '', 1, 1));
-				this.feedbackTotal = feedback.pagination?.total ?? feedback.data?.length ?? 0;
-				this.feedbackLoaded = true;
+				tasks.push(firstValueFrom(this.adminApi.listFeedback('', '', 1, 1)).then(feedback => {
+					this.feedbackTotal = feedback.pagination?.total ?? feedback.data?.length ?? 0;
+					this.feedbackLoaded = true;
+					this.refreshView();
+				}));
 			}
 			if (this.auth.canAccessFeature('analytics')) {
 				const today = new Date().toISOString().slice(0, 10);
 				const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
-				const analytics = await firstValueFrom(this.adminApi.getAnalyticsSummary(from, today));
-				this.analyticsTotal = Number(analytics.sessions || 0);
+				tasks.push(firstValueFrom(this.adminApi.getAnalyticsSummary(from, today)).then(analytics => {
+					this.analyticsTotal = Number(analytics.sessions || 0);
+					this.refreshView();
+				}));
 			}
 			if (this.fullAdminAccount || this.canAccessPage('schools')) {
-				const schools = await firstValueFrom(this.contentService.loadPageState<any>('schools', { items: DEFAULT_SCHOOLS }, { emitFallback: true }));
-				this.schoolsTotal = Array.isArray(schools?.items) ? schools.items.length : 0;
+				tasks.push(firstValueFrom(this.contentService.loadPageState<any>('schools', { items: DEFAULT_SCHOOLS }, { emitFallback: true })).then(schools => {
+					this.schoolsTotal = Array.isArray(schools?.items) ? schools.items.length : 0;
+					this.refreshView();
+				}));
 			}
 			if (this.fullAdminAccount || this.canAccessPage('news-equation')) {
-				const news = await firstValueFrom(this.contentService.loadPageState<any>('news-equation', cmsPageDefaults['news-equation'], { emitFallback: true }));
-				this.newsTotal = Array.isArray(news?.items) ? news.items.length : 0;
+				tasks.push(firstValueFrom(this.contentService.loadPageState<any>('news-equation', cmsPageDefaults['news-equation'], { emitFallback: true })).then(news => {
+					this.newsTotal = Array.isArray(news?.items) ? news.items.length : 0;
+					this.refreshView();
+				}));
 			}
 			if (this.auth.canAccessFeature('wheel')) {
-				const wheel = await firstValueFrom(this.adminApi.listWheelClaims({ page: 1, limit: 1 }));
-				this.wheelTotal = wheel.pagination?.total ?? wheel.total ?? 0;
+				tasks.push(firstValueFrom(this.adminApi.listWheelClaims({ page: 1, limit: 1 })).then(wheel => {
+					this.wheelTotal = wheel.pagination?.total ?? wheel.total ?? 0;
+					this.refreshView();
+				}));
 			}
 			if (this.auth.canAccessFeature('free-codes')) {
-				const freeCodes = await firstValueFrom(this.adminApi.listFreeCodeRequests(1, 1));
-				this.freeCodeTotal = freeCodes.pagination?.total ?? freeCodes.total ?? 0;
+				tasks.push(firstValueFrom(this.adminApi.listFreeCodeRequests(1, 1)).then(freeCodes => {
+					this.freeCodeTotal = freeCodes.pagination?.total ?? freeCodes.total ?? 0;
+					this.refreshView();
+				}));
 			}
 			if (this.auth.canAccessFeature('subscription-requests')) {
-				const subscriptions = await firstValueFrom(this.adminApi.listSubscriptionRequests({ page: 1, limit: 1 }));
-				this.subscriptionTotal = subscriptions.pagination?.total ?? subscriptions.total ?? 0;
+				tasks.push(firstValueFrom(this.adminApi.listSubscriptionRequests({ page: 1, limit: 1 })).then(subscriptions => {
+					this.subscriptionTotal = subscriptions.pagination?.total ?? subscriptions.total ?? 0;
+					this.refreshView();
+				}));
 			}
 		} catch {
 			// Sidebar badges must never prevent the main admin view from loading.
-		} finally {
-			this.refreshView();
 		}
+		await Promise.allSettled(tasks);
+		this.refreshView();
 	}
 
 	ngOnDestroy(): void {
