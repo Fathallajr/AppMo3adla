@@ -1176,7 +1176,8 @@ app.get('/api/admin/leads', requireAdmin, requirePermission('leads:read'), async
 	if (from && to && from > to) return res.status(400).json({ message: 'From date must be before to date' });
 	// Wheel submissions have their own admin screen and must not pollute the
 	// customer/leads view or its filters.
-	let leads = store.leads.filter(lead => !isWheelLead(lead));
+	const allLeads = store.leads.filter(lead => !isWheelLead(lead));
+	let leads = allLeads;
 	if (status && LEAD_STATUSES.includes(status)) leads = leads.filter(lead => lead.status === status);
 	if (source && !isWheelLead({ source })) leads = leads.filter(lead => String(lead.source || '') === source);
 	if (platform) leads = leads.filter(lead => String(lead.attribution?.platform || '').toLowerCase().includes(platform));
@@ -1188,10 +1189,10 @@ app.get('/api/admin/leads', requireAdmin, requirePermission('leads:read'), async
 	const total = leads.length;
 	const slaCutoff = Date.now() - 24 * 60 * 60 * 1000;
 	const summary = {
-		total,
-		newCount: leads.filter(lead => lead.status === 'new').length,
-		followUpCount: leads.filter(lead => lead.status === 'follow_up' || lead.status === 'no_response').length,
-		slaLateCount: leads.filter(lead => lead.status === 'new' && Date.parse(lead.createdAt) < slaCutoff).length
+		total: allLeads.length,
+		newCount: allLeads.filter(lead => lead.status === 'new').length,
+		followUpCount: allLeads.filter(lead => lead.status === 'follow_up' || lead.status === 'no_response').length,
+		slaLateCount: allLeads.filter(lead => lead.status === 'new' && Date.parse(lead.createdAt) < slaCutoff).length
 	};
 	res.json({ data: leads.slice((page - 1) * limit, page * limit), pagination: { page, limit, total, pages: Math.ceil(total / limit) }, summary });
 });
@@ -1331,9 +1332,10 @@ function filterCustomers(items, req) {
 app.get('/api/admin/customers', requireAdmin, requirePermission('customers:read'), async (req, res) => {
 	const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
 	const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
-	const customers = filterCustomers(await database.listCustomers(), req);
+	const allCustomers = await database.listCustomers();
+	const customers = filterCustomers(allCustomers, req);
 	const customerSlaCutoff = Date.now() - 24 * 60 * 60 * 1000;
-	const summary = { total: customers.length, newCount: customers.filter(customer => customer.status === 'new').length, followUpCount: customers.filter(customer => customer.status === 'follow_up' || customer.status === 'no_response').length, interestedCount: customers.filter(customer => customer.status === 'interested').length, slaLateCount: customers.filter(customer => customer.status === 'new' && Date.parse(customer.createdAt) < customerSlaCutoff).length };
+	const summary = { total: allCustomers.length, newCount: allCustomers.filter(customer => customer.status === 'new').length, followUpCount: allCustomers.filter(customer => customer.status === 'follow_up' || customer.status === 'no_response').length, interestedCount: allCustomers.filter(customer => customer.status === 'interested').length, slaLateCount: allCustomers.filter(customer => customer.status === 'new' && Date.parse(customer.createdAt) < customerSlaCutoff).length };
 	res.json({ data: customers.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: customers.length, pages: Math.ceil(customers.length / limit) || 1 }, summary });
 });
 
