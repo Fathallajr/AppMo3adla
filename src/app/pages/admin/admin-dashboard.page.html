@@ -95,7 +95,7 @@
 					<article class="customer-kpi-card customer-kpi-card--total"><small>إجمالي العملاء</small><strong>{{ customersTotal | number }}</strong><span>كل العملاء</span></article>
 					<article class="customer-kpi-card customer-kpi-card--new"><small>عملاء جدد</small><strong>{{ customerNewCount | number }}</strong><span>يحتاجون أول تواصل</span></article>
 					<article class="customer-kpi-card customer-kpi-card--follow"><small>يحتاجون متابعة</small><strong>{{ customerFollowUpCount | number }}</strong><span>متابعة أو بدون رد</span></article>
-					<article class="customer-kpi-card customer-kpi-card--overdue"><small>عملاء مهتمون</small><strong>{{ customersInterestedCount | number }}</strong><span>أبدوا اهتمامًا بالمتابعة</span></article>
+					<article class="customer-kpi-card customer-kpi-card--interested"><small>عملاء مهتمون</small><strong>{{ customersInterestedCount | number }}</strong><span>أبدوا اهتمامًا بالمتابعة</span></article>
 				</div>
 				<div class="notice-row" *ngIf="statusMessage || errorMessage"><div class="notice" *ngIf="statusMessage">{{ statusMessage }}</div><div class="notice notice--error" *ngIf="errorMessage">{{ errorMessage }}</div></div>
 				<div class="lead-filters-card"><div class="filters"><label class="filter-field"><span>بحث</span><input [(ngModel)]="customerSearch" (keyup.enter)="searchCustomers()" placeholder="الاسم أو رقم الهاتف"></label><label class="filter-field"><span>الحالة</span><select [(ngModel)]="customerStatus" (change)="searchCustomers()"><option value="">كل الحالات</option><option *ngFor="let status of customerStatuses" [value]="status">{{ formatCustomerStatus(status) }}</option></select></label><button class="primary-btn filter-submit" (click)="searchCustomers()">بحث</button></div></div>
