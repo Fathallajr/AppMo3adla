@@ -30,7 +30,7 @@
 		<div class="cms-section-title">حالة الاشتراك</div>
 		<div class="cms-toggle-wrap" style="margin-bottom:0.75rem">
 			<label class="cms-switch">
-				<input type="checkbox" [(ngModel)]="data.isEnrollmentClosed" />
+				<input type="checkbox" [ngModel]="!data.isEnrollmentClosed" (ngModelChange)="data.isEnrollmentClosed = !$event" />
 				<span class="cms-slider"></span>
 			</label>
 			<span class="cms-toggle-label">{{ data.isEnrollmentClosed ? 'الاشتراك مغلق' : 'الاشتراك مفتوح' }}</span>
