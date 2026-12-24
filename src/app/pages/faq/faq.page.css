@@ -5,7 +5,7 @@
   --faq-orange: #f97316;
 }
 
-.faq-page { min-height: 100vh; padding: 2.5rem 1rem 5rem; color: var(--faq-navy); background: transparent; font-family: 'TheYearofHandicrafts', sans-serif; }
+.faq-page { min-height: 100vh; padding: 2.5rem 1rem 5rem; color: var(--faq-navy); background: transparent; font-family: 'IBM Plex Sans Arabic', sans-serif; }
 .faq-page * { box-sizing: border-box; }
 .faq-shell { width: min(100%, 1060px); margin: 0 auto; }
 .faq-loading { display: grid; min-height: 20rem; place-items: center; align-content: center; gap: .8rem; color: var(--faq-muted); }

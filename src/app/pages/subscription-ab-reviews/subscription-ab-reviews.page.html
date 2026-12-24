@@ -8,7 +8,7 @@
 			<div class="review-hero__copy">
 				<div class="review-eyebrow"><span></span> {{ heroProgramLabel }}</div>
 				<h1>{{ heroProgramLabel }}<br><span>{{ heroMonthLabel }}</span></h1>
-				<section *ngIf="!isEnrollmentClosed && isCountdownEnabled" class="review-countdown" aria-labelledby="countdown-title" aria-live="polite">
+				<section *ngIf="isSubscriptionStateLoaded && !isEnrollmentClosed && isCountdownEnabled" class="review-countdown" aria-labelledby="countdown-title" aria-live="polite">
 					<div class="review-countdown__headline"><span>REGISTRATION CLOSES IN</span><h2 id="countdown-title">{{ isEnglishSubscription ? 'Registration closes on' : 'الإغلاق هيتم بتاريخ' }} <b>{{ heroClosingDateLabel }}</b> {{ isEnglishSubscription ? 'at' : 'الساعة' }} <b>{{ isEnglishSubscription ? '10 PM' : '10 مساءً' }}</b></h2></div>
 					<div class="review-countdown__clock" dir="ltr"><div><strong>{{ closingDays | number:'2.0-0' }}</strong><span>{{ isEnglishSubscription ? 'Days' : 'يوم' }}</span></div><i>:</i><div><strong>{{ closingHours | number:'2.0-0' }}</strong><span>{{ isEnglishSubscription ? 'Hours' : 'ساعة' }}</span></div><i>:</i><div><strong>{{ closingMinutes | number:'2.0-0' }}</strong><span>{{ isEnglishSubscription ? 'Minutes' : 'دقيقة' }}</span></div><i>:</i><div><strong>{{ closingSeconds | number:'2.0-0' }}</strong><span>{{ isEnglishSubscription ? 'Seconds' : 'ثانية' }}</span></div></div>
 				</section>
@@ -18,7 +18,7 @@
 	</section>
 
 	<section *ngIf="isComputersSubscription" class="computer-hero" aria-labelledby="computer-hero-title">
-		<video class="computer-hero__video" autoplay muted loop playsinline preload="metadata" aria-hidden="true"><source src="assets/computer-code-background.webm" type="video/webm"></video>
+		<video #computerHeroVideo class="computer-hero__video" autoplay muted loop playsinline preload="auto" aria-hidden="true"><source src="assets/computer-code-background.webm" type="video/webm"></video>
 		<div class="computer-hero__veil" aria-hidden="true"></div>
 		<div class="computer-hero__grid" aria-hidden="true"></div>
 		<div class="computer-hero__status"><span></span> COMPUTER SCIENCE <b>/</b> OCTOBER 2027 <strong>LIVE</strong></div>
@@ -26,13 +26,13 @@
 			<div class="computer-hero__content">
 				<div class="computer-hero__eyebrow"><span>01</span> {{ heroProgramLabel }}</div>
 				<h1 id="computer-hero-title">{{ heroProgramLabel }} <em>{{ heroMonthLabel }}</em></h1>
-			<section *ngIf="!isEnrollmentClosed && isCountdownEnabled" class="computer-hero__countdown" aria-labelledby="computer-countdown-title" aria-live="polite"><div><small>REGISTRATION CLOSES IN</small><h2 id="computer-countdown-title">{{ isEnglishSubscription ? 'Registration closes on' : 'الإغلاق هيتم بتاريخ' }} <b>{{ heroClosingDateLabel }}</b> {{ isEnglishSubscription ? 'at' : 'الساعة' }} <b>{{ isEnglishSubscription ? '10 PM' : '10 مساءً' }}</b></h2></div><div class="computer-hero__clock" dir="ltr"><span><b>{{ closingDays | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Days' : 'يوم' }}</small></span><i>:</i><span><b>{{ closingHours | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Hours' : 'ساعة' }}</small></span><i>:</i><span><b>{{ closingMinutes | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Minutes' : 'دقيقة' }}</small></span><i>:</i><span><b>{{ closingSeconds | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Seconds' : 'ثانية' }}</small></span></div></section>
+			<section *ngIf="isSubscriptionStateLoaded && !isEnrollmentClosed && isCountdownEnabled" class="computer-hero__countdown" aria-labelledby="computer-countdown-title" aria-live="polite"><div><small>REGISTRATION CLOSES IN</small><h2 id="computer-countdown-title">{{ isEnglishSubscription ? 'Registration closes on' : 'الإغلاق هيتم بتاريخ' }} <b>{{ heroClosingDateLabel }}</b> {{ isEnglishSubscription ? 'at' : 'الساعة' }} <b>{{ isEnglishSubscription ? '10 PM' : '10 مساءً' }}</b></h2></div><div class="computer-hero__clock" dir="ltr"><span><b>{{ closingDays | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Days' : 'يوم' }}</small></span><i>:</i><span><b>{{ closingHours | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Hours' : 'ساعة' }}</small></span><i>:</i><span><b>{{ closingMinutes | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Minutes' : 'دقيقة' }}</small></span><i>:</i><span><b>{{ closingSeconds | number:'2.0-0' }}</b><small>{{ isEnglishSubscription ? 'Seconds' : 'ثانية' }}</small></span></div></section>
 			</div>
 			<aside class="computer-hero__mascot" aria-hidden="true"><img src="assets/subscription-computers-mascot.webp" alt=""></aside>
 		</div>
 	</section>
 
-	<section *ngIf="isEnrollmentClosed" class="review-closed" role="status" aria-live="polite">
+	<section *ngIf="isSubscriptionStateLoaded && isEnrollmentClosed" class="review-closed" role="status" aria-live="polite">
 		<strong>تم غلق باب الاشتراك مؤقتًا</strong>
 		<p>تابعنا على المنصة والسوشيال ميديا علشان تعرف معاد فتح الاشتراك.</p>
 		<span>{{ enrollmentReopenMessage }}</span>
@@ -68,7 +68,7 @@
 		<header class="review-chapter">
 			<span><i class="bi bi-diagram-3-fill"></i> HOW IT WORKS</span>
 			<h2>رحلة اشتراك واضحة من البداية للنهاية</h2>
-			<p>أربع خطوات بسيطة، وكل خطوة موضحة بالتفصيل</p>
+			<p>خطوات بسيطة، وكل خطوة موضحة بالتفصيل</p>
 		</header>
 
 		<section class="review-flow">
@@ -77,9 +77,11 @@
 					<b>01</b>
 					<div><h2>سعر الاشتراك</h2><p>اشتراك واحد يشمل كل المحتوى</p></div>
 				</header>
-				<div class="review-plan">
-					<div><span>{{ getReviewName() }}</span><small>اشتراك كامل</small></div>
-					<strong>{{ getPrice() }} <small>ج</small></strong>
+				<div class="review-plan-list" aria-label="اشتراكات الجروبات">
+					<button type="button" class="review-plan" *ngFor="let group of subscriptionPricingGroups" [class.is-selected]="studentGroupType === group.label" (click)="studentGroupType = group.label">
+						<div><span>{{ group.name }}</span><small>اشتراك كامل</small></div>
+						<strong>{{ group.price }} <small>ج</small></strong>
+					</button>
 				</div>
 			</article>
 
@@ -101,8 +103,8 @@
 							<button type="button"
 								class="review-wallet"
 								(click)="onNumberCardClick(wallet.number)"
-								[class.is-disabled]="isEnrollmentClosed"
-								[attr.aria-disabled]="isEnrollmentClosed ? 'true' : null">
+								[class.is-disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed"
+								[attr.aria-disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed ? 'true' : null">
 								<span class="review-wallet__index">{{ (i + 1).toString().padStart(2, '0') }}</span>
 								<strong>{{ wallet.number }}</strong>
 								<small>{{ wallet.owner }}</small>
@@ -118,92 +120,39 @@
 						</ng-container>
 					</div>
 
-					<div class="review-transfer-data">
-						<header>
-							<span class="review-transfer-data__icon"><i class="bi bi-clipboard-check"></i></span>
-							<div><h3>بيانات التحويل المطلوبة</h3><p>جهّز البيانات دي علشان نأكد اشتراكك بسرعة</p></div>
-						</header>
-						<div>
-							<span *ngFor="let info of subscriptionDetails.requiredInfo; let i = index">
-								<b>{{ (i + 1).toString().padStart(2, '0') }}</b>{{ info }}
-							</span>
-						</div>
-					</div>
 				</div>
 			</article>
 
-			<div class="review-flow__split">
-				<article class="review-step review-step--form">
+			<div class="review-flow__split review-flow__split--registration">
+				<article id="subscription-registration-step" class="review-step review-step--form">
 					<header class="review-step__head">
 						<b>03</b>
 						<div><h2>سجّل الفورم</h2><p>آخر خطوة مطلوبة منك</p></div>
 					</header>
 
 					<div class="review-form" *ngIf="getForm() as form">
-						<div class="review-form__title">
-							<span><i class="bi bi-file-earmark-text"></i></span>
-							<div><strong>فورم {{ form.label }}</strong><small>{{ form.description }}</small></div>
-							<b [class.is-closed]="isEnrollmentClosed">
-								{{ isEnrollmentClosed ? 'مغلق مؤقتًا' : 'متاح الآن' }}
-							</b>
-						</div>
-						<ul>
-							<li><i class="bi bi-person-vcard"></i><span><b>الخطوة الأولى</b>اكتب بياناتك ورقم واتساب بشكل صحيح</span><em>1</em></li>
-							<li><i class="bi bi-receipt"></i><span><b>الخطوة الثانية</b>ارفع صورة واضحة لإيصال التحويل</span><em>2</em></li>
-						</ul>
-						<button
-							(click)="openGoogleForm()"
-							class="review-primary-button"
-							[class.is-disabled]="isEnrollmentClosed"
-							[attr.disabled]="isEnrollmentClosed ? '' : null">
-							{{ form.buttonText }} <i class="bi bi-arrow-up-left"></i>
-						</button>
-						<div class="review-form__telegram-step">
-							<div class="review-form__telegram-head"><i class="bi bi-telegram"></i><div><strong>بعد التسجيل في الفورم</strong><small>ادخل جروبات المواد على تيليجرام</small></div></div>
-							<form class="delivery-whatsapp-form" (ngSubmit)="submitMaterialsTelegram()" novalidate>
-								<label><span>اسمك الثلاثي <b>*</b></span><input name="materialsTelegramName" [(ngModel)]="materialsTelegramName" required placeholder="اكتب اسمك كما كتبته في الفورم"></label>
-								<small class="support-field-error" *ngIf="materialsTelegramSubmitted && !materialsTelegramName.trim()">الاسم مطلوب</small>
-								<label><span>نوع المعادلة</span><input name="materialsTelegramEquation" [ngModel]="subscriptionProgramLabel" readonly aria-readonly="true"></label>
-								<label><span>سجلت في الفورم؟ <b>*</b></span><select name="materialsTelegramRegistered" [(ngModel)]="materialsTelegramRegistered" required><option value="" disabled>اختار الإجابة</option><option value="نعم">نعم</option><option value="لا">لا</option></select></label>
-								<small class="support-field-error" *ngIf="materialsTelegramSubmitted && !materialsTelegramRegistered">اختار نعم أو لا</small>
-								<small class="support-field-error" *ngIf="materialsTelegramSubmitted && materialsTelegramRegistered === 'لا'">لازم تسجل الفورم أولاً قبل دخول جروبات المواد.</small>
-								<small class="support-field-error" *ngIf="materialsTelegramSubmitted && isEnrollmentClosed">الاشتراك مقفول حاليًا، لا يمكن إرسال رسالة.</small>
-								<button type="submit" [disabled]="isEnrollmentClosed" [class.is-disabled]="isEnrollmentClosed"><i class="bi bi-telegram"></i> دخول جروبات المواد</button>
-							</form>
-						</div>
-					</div>
-				</article>
-
-				<article class="review-step review-step--delivery">
-					<header class="review-step__head">
-						<b>04</b>
-						<div><h2>استلم الكود</h2><p>الكود هيوصلك على واتساب</p></div>
-					</header>
-					<div class="review-delivery">
-						<div class="review-delivery__icon"><i class="bi bi-whatsapp"></i></div>
-						<span><i></i> الإرسال عبر واتساب</span>
-						<h3>ابعت بياناتك على واتساب</h3>
-						<p>املأ البيانات مرة واحدة فقط وتجنب إرسالها أكثر من مرة. عادةً يتم تسليم كود التفعيل خلال 24 ساعة بعد مراجعة البيانات.</p>
-						<form class="delivery-whatsapp-form" (ngSubmit)="submitDeliveryWhatsApp()" novalidate>
-							<label>
-								<span>اسمك <b>*</b></span>
-								<input name="deliveryName" [(ngModel)]="deliveryName" required placeholder="اكتب اسمك">
-							</label>
-							<small class="support-field-error" *ngIf="deliveryFormSubmitted && !deliveryName.trim()">الاسم مطلوب</small>
-							<label>
-								<span>نوع المعادلة</span>
-								<input name="deliveryEquationType" [ngModel]="subscriptionProgramLabel" readonly aria-readonly="true">
-							</label>
-							<label>
-								<span>حولت الاشتراك وسجلت في الفورم؟ <b>*</b></span>
-								<select name="deliveryRegistered" [(ngModel)]="deliveryRegistered" required><option value="" disabled>اختار الإجابة</option><option value="نعم">نعم</option><option value="لا">لا</option></select>
-							</label>
-							<small class="support-field-error" *ngIf="deliveryFormSubmitted && !deliveryRegistered">اختار نعم أو لا</small>
-							<small class="support-field-error" *ngIf="deliveryFormSubmitted && deliveryRegistered === 'لا'">لازم تسجل الفورم أولاً قبل استلام الكود.</small>
-							<small class="support-field-error" *ngIf="deliveryFormSubmitted && isEnrollmentClosed">الاشتراك مقفول حاليًا، لا يمكن إرسال رسالة.</small>
-							<button type="submit" [disabled]="isEnrollmentClosed" [class.is-disabled]="isEnrollmentClosed"><i class="bi bi-whatsapp"></i> إرسال على واتساب</button>
+						<div class="review-form__title"><span><i class="bi bi-file-earmark-text"></i></span><div><strong>تسجيل {{ subscriptionProgramLabel }}</strong><small>اكتب بياناتك وارفع مستندات التحويل مرة واحدة</small></div><b [class.is-closed]="isSubscriptionStateLoaded && isEnrollmentClosed">{{ !isSubscriptionStateLoaded ? 'جاري التحميل...' : (isEnrollmentClosed ? 'مغلق مؤقتًا' : 'متاح الآن') }}</b></div>
+						<form class="subscription-registration-form" [class.subscription-registration-form--disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed" (ngSubmit)="submitSubscriptionRequest()" novalidate *ngIf="!studentRequestId">
+							<fieldset class="subscription-registration-fieldset" [disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed">
+							<div class="subscription-form-grid">
+								<label><span>الاسم الثلاثي <b>*</b></span><input #studentNameModel="ngModel" name="studentName" [(ngModel)]="studentName" placeholder="اكتب الاسم كما في البطاقة"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentNameModel.touched) && studentNameValidation">{{ studentNameValidation }}</small></label>
+								<label><span>رقم الواتساب <b>*</b></span><input #studentWhatsappModel="ngModel" name="studentWhatsapp" [(ngModel)]="studentWhatsapp" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01xxxxxxxxx"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentWhatsappModel.touched) && studentWhatsappValidation">{{ studentWhatsappValidation }}</small></label>
+								<label><span>رقم التليجرام <b>*</b></span><input #studentTelegramModel="ngModel" name="studentTelegram" [(ngModel)]="studentTelegram" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01xxxxxxxxx"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentTelegramModel.touched) && studentTelegramValidation">{{ studentTelegramValidation }}</small></label>
+								<label><span>اختار المساعد <b>*</b></span><select #studentSupervisorModel="ngModel" name="studentSupervisor" [(ngModel)]="studentSupervisor"><option value="" disabled>اختار المساعد</option><option *ngFor="let supervisor of availableSubscriptionSupervisors" [value]="supervisor">{{ supervisor }}</option></select><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentSupervisorModel.touched) && studentSupervisorValidation">{{ studentSupervisorValidation }}</small></label>
+								<label><span>رقم ولي الأمر <b>*</b></span><input #studentParentWhatsappModel="ngModel" name="studentParentWhatsapp" [(ngModel)]="studentParentWhatsapp" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01xxxxxxxxx"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentParentWhatsappModel.touched) && studentParentWhatsappValidation">{{ studentParentWhatsappValidation }}</small></label>
+								<label><span>نوع الجروب <b>*</b></span><select #studentGroupTypeModel="ngModel" name="studentGroupType" [(ngModel)]="studentGroupType"><option value="" disabled>اختار نوع الجروب</option><option *ngFor="let groupType of subscriptionGroupTypes" [value]="groupType">{{ groupType }}</option></select><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentGroupTypeModel.touched) && studentGroupTypeValidation">{{ studentGroupTypeValidation }}</small></label>
+								<label><span>الرقم اللي حولت عليه <b>*</b></span><select #studentPaymentRecipientModel="ngModel" name="studentPaymentRecipient" [(ngModel)]="studentPaymentRecipient"><option value="" disabled>اختار رقم فودافون كاش</option><option *ngFor="let wallet of subscriptionDetails.vodafoneNumbers" [value]="wallet.number">{{ wallet.number }} — {{ wallet.owner }}</option></select><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentPaymentRecipientModel.touched) && studentPaymentRecipientValidation">{{ studentPaymentRecipientValidation }}</small></label>
+								<label><span>الرقم اللي حولت منه <b>*</b></span><input #studentTransferFromModel="ngModel" name="studentTransferFrom" [(ngModel)]="studentTransferFrom" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01xxxxxxxxx"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentTransferFromModel.touched) && studentTransferFromValidation">{{ studentTransferFromValidation }}</small></label>
+								<label><span>وقت وتاريخ التحويل <b>*</b></span><input #studentTransferAtModel="ngModel" name="studentTransferAt" [(ngModel)]="studentTransferAt" type="datetime-local" [max]="studentTransferMax"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentTransferAtModel.touched) && studentTransferAtValidation">{{ studentTransferAtValidation }}</small></label>
+								<label><span>المدرسة <b>*</b></span><input #studentSchoolModel="ngModel" name="studentSchool" [(ngModel)]="studentSchool" placeholder="اكتب اسم المدرسة"><small class="subscription-field-error" *ngIf="(studentFormSubmitted || studentSchoolModel.touched) && studentSchoolValidation">{{ studentSchoolValidation }}</small></label>
+								<label class="subscription-file-field"><span>صورة إيصال الدفع <b>*</b></span><input name="studentPaymentReceipt" type="file" accept="image/jpeg,image/png,image/webp" (change)="selectStudentFile('receipt', $event)"><small class="subscription-field-hint">اختر صورة الإيصال</small><small class="subscription-field-error" *ngIf="studentFormSubmitted && studentPaymentReceiptValidation">{{ studentPaymentReceiptValidation }}</small></label>
+								<label class="subscription-file-field"><span>صورة البطاقة <b>*</b></span><input name="studentIdentityCard" type="file" accept="image/jpeg,image/png,image/webp" (change)="selectStudentFile('identity', $event)"><small class="subscription-field-hint">اختر صورة البطاقة</small><small class="subscription-field-error" *ngIf="studentFormSubmitted && studentIdentityCardValidation">{{ studentIdentityCardValidation }}</small></label>
+							</div>
+							<p class="subscription-form-error" *ngIf="studentFormError" role="alert">{{ studentFormError }}</p>
+							<button type="submit" class="review-primary-button" [disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed || studentFormSubmitting"><i class="bi bi-check2-circle"></i> {{ studentFormSubmitting ? 'جاري تسجيل البيانات...' : 'إرسال بيانات الاشتراك' }}</button>
+							</fieldset>
 						</form>
-						<small>نوع المعادلة بيتحدد تلقائيًا حسب صفحة الاشتراك المفتوحة.</small>
+						<div class="subscription-form-success" *ngIf="studentRequestId" role="status"><i class="bi bi-check-circle-fill"></i><strong>تم التسجيل بنجاح، سيصلك كود الإشتراك خلال 24 ساعة</strong><p class="subscription-form-success__lead">اضغط على (1) لاستلام الكود عبر واتساب، ثم اضغط على (2) لدخول جروبات تيليجرام.</p><div class="subscription-success-actions" aria-label="خطوات التواصل بعد التسجيل"><button type="button" class="subscription-inline-whatsapp" (click)="submitDeliveryWhatsApp()" [disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed"><span class="subscription-action-step">1</span><span class="subscription-action-copy"><strong>استلام الكود عبر واتساب</strong><small>سيصلك الكود خلال 24 ساعة</small></span><i class="bi bi-whatsapp"></i></button><button type="button" class="subscription-inline-telegram" (click)="materialsTelegramName = studentName; materialsTelegramRegistered = 'نعم'; submitMaterialsTelegram()" [disabled]="!isSubscriptionStateLoaded || isEnrollmentClosed"><span class="subscription-action-step">2</span><span class="subscription-action-copy"><strong>دخول جروبات تيليجرام</strong><small>تيليجرام للجروبات فقط وليس لاستلام الكود</small></span><i class="bi bi-telegram"></i></button></div></div>
 					</div>
 				</article>
 			</div>
@@ -229,12 +178,11 @@
 					referrerpolicy="strict-origin-when-cross-origin"
 					allowfullscreen>
 				</iframe>
-				<a class="review-video__fallback" [href]="getVideoWatchUrl()" target="_blank" rel="noopener noreferrer">لو الفيديو ما اشتغلش، افتحه على YouTube</a>
 			</div>
 		</section>
 
 		<section class="computer-media-roadmap review-media-roadmap">
-			<div class="computer-media-roadmap__video review-video">
+			<div class="computer-media-roadmap__video review-video" *ngIf="hasConfiguredVideo()">
 				<header class="review-section-head review-section-head--dark">
 					<div class="review-section-icon"><i class="bi bi-play-fill"></i></div>
 					<div><span>WATCH & START</span><h2>شوف تفاصيل الاشتراك</h2><p>شرح سريع لكل محتوى الاشتراك قبل ما تبدأ</p></div>
@@ -246,22 +194,28 @@
 						<small>اضغط لمشاهدة الفيديو</small>
 					</button>
 					<iframe *ngIf="isVideoLoaded" [src]="getVideoEmbedUrl()" title="فيديو توضيحي - اشتراك الشهر الأول" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
-					<a class="review-video__fallback" *ngIf="isVideoLoaded" [href]="getVideoWatchUrl()" target="_blank" rel="noopener noreferrer">لو الفيديو ما اشتغلش، افتحه على YouTube</a>
 				</div>
 			</div>
 			<div class="subscription-schedule" *ngIf="isScheduleReady && getSelectedSchedules().length">
 				<header class="review-section-head">
 					<div class="review-section-icon"><i class="bi bi-calendar3"></i></div>
-					<div><h2>{{ getScheduleHeading() }}</h2></div>
+					<div><h2>{{ getScheduleHeading(getActiveSchedule(), activeScheduleIndex) }}</h2><p *ngIf="getSelectedSchedules().length > 1">حرّك بين جداول الجروبات</p></div>
 				</header>
-				<div class="subscription-schedule__grid">
-					<article *ngFor="let schedule of getSelectedSchedules()">
-						<button type="button" class="subscription-schedule__preview" (click)="openImageModal($event, schedule)" [attr.aria-label]="'فتح ' + schedule.alt">
-							<img [src]="schedule.src" [alt]="schedule.alt || 'صورة جدول الاشتراك'" loading="eager" fetchpriority="high" decoding="async">
-							<span><i class="bi bi-arrows-fullscreen"></i> اضغط للتكبير</span>
-						</button>
-						<button type="button" class="subscription-schedule__download" (click)="downloadSchedule($event, schedule)"><i class="bi bi-download"></i> تحميل الجدول</button>
-					</article>
+				<div class="subscription-schedule__carousel" *ngIf="getActiveSchedule() as schedule">
+					<button *ngIf="getSelectedSchedules().length > 1" type="button" class="subscription-schedule__nav" (click)="previousSchedule()" aria-label="الجدول السابق"><i class="bi bi-chevron-right"></i></button>
+					<div class="subscription-schedule__grid">
+						<article>
+							<button type="button" class="subscription-schedule__preview" (click)="openImageModal($event, schedule)" [attr.aria-label]="'فتح ' + schedule.alt">
+								<img [src]="schedule.src" [alt]="schedule.alt || 'صورة جدول الاشتراك'" loading="eager" fetchpriority="high" decoding="async">
+								<span><i class="bi bi-arrows-fullscreen"></i> اضغط للتكبير</span>
+							</button>
+							<button type="button" class="subscription-schedule__download" (click)="downloadSchedule($event, schedule)"><i class="bi bi-download"></i> تحميل الجدول</button>
+						</article>
+					</div>
+					<button *ngIf="getSelectedSchedules().length > 1" type="button" class="subscription-schedule__nav" (click)="nextSchedule()" aria-label="الجدول التالي"><i class="bi bi-chevron-left"></i></button>
+				</div>
+				<div class="subscription-schedule__dots" *ngIf="getSelectedSchedules().length > 1" aria-label="اختيار جدول">
+					<button *ngFor="let item of getSelectedSchedules(); let i = index" type="button" [class.is-active]="i === activeScheduleIndex" (click)="selectSchedule(i)" [attr.aria-label]="'عرض ' + getScheduleHeading(item, i)" [attr.aria-current]="i === activeScheduleIndex ? 'true' : null"></button>
 				</div>
 			</div>
 		</section>

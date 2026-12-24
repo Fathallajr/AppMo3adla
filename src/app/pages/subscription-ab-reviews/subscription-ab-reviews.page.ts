@@ -1,13 +1,14 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { HttpClient } from '@angular/common/http';
 import { SeoService } from '../../core/seo.service';
 import { CanonicalService } from '../../core/canonical.service';
 import { MonthlyContentService } from '../../core/services/monthly-content.service';
 import { displayProgramLabel } from '../../core/program-labels';
 import { CmsPageKey, cmsPageDefaults } from '../../core/cms-page.registry';
-import { Subscription } from 'rxjs';
+import { Subscription, defaultIfEmpty, finalize, firstValueFrom, retry, timeout, timer } from 'rxjs';
 
 interface ScheduleImage {
 	group: string;
@@ -25,6 +26,15 @@ interface ReviewFormConfig {
 	allowOpenWhenClosed?: boolean;
 }
 
+const SUBSCRIPTION_FEATURES = [
+	'محاضرات تأسيسية من الصفر',
+	'محتوى السبورة (PDF)',
+	'حل الواجبات بالتفصيل',
+	'اختبارات إلكترونية تقييمية أسبوعياً',
+	'متابعة مستمرة طوال الشهر',
+	'سيستم متابعة'
+] as const;
+
 @Component({
 	selector: 'app-subscription-ab-reviews',
 	standalone: true,
@@ -32,8 +42,8 @@ interface ReviewFormConfig {
 	templateUrl: './subscription-ab-reviews.page.html',
 	styleUrls: ['./subscription-ab-reviews.page.css']
 })
-export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
-	private readonly defaultEnrollmentExpiresAt = '2026-10-10T19:00:00.000Z';
+export class SubscriptionAbReviewsPageComponent implements OnInit, AfterViewInit, OnDestroy {
+	private readonly engineeringArabicVideoUrl = 'https://youtu.be/MWnaGMPUvXQ';
 	private readonly arabicEnrollmentFormLink = 'https://forms.gle/mhopqPdxUPxQEN9K8';
 	private readonly englishEnrollmentFormLink = 'https://forms.gle/WFv9urJ1QDu3eE5y9';
 	private readonly computersEnglishEnrollmentFormLink = 'https://forms.gle/WFv9urJ1QDu3eE5y9';
@@ -44,12 +54,17 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 	copiedNumber: string | null = null;
 	isImageModalOpen = false;
 	activeScheduleImage: ScheduleImage | null = null;
+	activeScheduleIndex = 0;
 	isScheduleReady = false;
+	isSubscriptionStateLoaded = false;
 	isEnrollmentClosed = false;
 	isCountdownEnabled = false;
 	enrollmentReopenMessage = 'سيتم فتح الاشتراك مع بداية الشهر القادم بإذن الله.';
 	shuffledVodafoneNumbers: { number: string; owner: string }[] = [];
 	isVideoLoaded = false;
+	@ViewChild('computerHeroVideo') private computerHeroVideo?: ElementRef<HTMLVideoElement>;
+	private cachedVideoEmbedUrl: SafeResourceUrl | null = null;
+	private cachedVideoEmbedKey = '';
 	closingDays = 0;
 	closingHours = 0;
 	closingMinutes = 0;
@@ -62,33 +77,252 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 	}
 
 	get heroMonthLabel(): string {
-		return this.isEnglishSubscription ? 'October' : 'شهر أكتوبر';
+		return String(this.subscriptionDetails?.month ?? '');
 	}
 
 	get heroClosingDateLabel(): string {
 		return this.isEnglishSubscription ? 'October 10' : this.closingDateLabel;
 	}
 
-	get deliveryWhatsAppUrl(): string {
-		const message = [
-			`الاسم: ${this.deliveryName.trim()}`,
-			`نوع المعادلة: ${this.subscriptionProgramLabel}`,
-			`حولت الاشتراك وسجلت في الفورم؟ ${this.deliveryRegistered}`
-		].join('\n');
-		return `https://api.whatsapp.com/send/?phone=201080681865&text=${encodeURIComponent(message)}&type=phone_number&app_absent=0`;
-	}
 	deliveryName = '';
 	deliveryRegistered = '';
 	deliveryFormSubmitted = false;
+	studentName = '';
+	studentWhatsapp = '';
+	studentParentWhatsapp = '';
+	studentTelegram = '';
+	studentSupervisor = '';
+	studentGroupType = '';
+	studentPaymentRecipient = '';
+	studentTransferFrom = '';
+	studentTransferAt = '';
+	studentSchool = '';
+	studentPaymentReceipt: File | null = null;
+	studentIdentityCard: File | null = null;
+	studentPaymentReceiptError = '';
+	studentIdentityCardError = '';
+	studentFormSubmitted = false;
+	studentFormSubmitting = false;
+	studentFormError = '';
+	studentRequestId = '';
+	studentReferenceCode = '';
+	studentRequestMessage = '';
+	readonly subscriptionSupervisors = ['مهندسة حبيبة', 'مهندسة هدير', 'مهندسة ندى', 'مهندسة مي', 'مهندسة إيمان', 'مهندسة أشرقت', 'طالب جديد'];
+	get subscriptionPricingGroups(): Array<{ key: string; label: string; name: string; price: string; isActive?: boolean }> {
+		return (this.subscriptionDetails?.pricingGroups || []).filter((group: any) => group?.isActive !== false && String(group.label || '').trim());
+	}
+	get subscriptionGroupTypes(): string[] { return this.subscriptionPricingGroups.map(group => group.label); }
+	get availableSubscriptionSupervisors(): string[] { return this.isEnglishSubscription ? ['مهندسة هدير', 'طالب جديد'] : this.subscriptionSupervisors; }
+	private readonly http = inject(HttpClient);
 
 	submitDeliveryWhatsApp(): void {
 		this.deliveryFormSubmitted = true;
-		if (this.isEnrollmentClosed || !this.deliveryName.trim() || this.deliveryRegistered !== 'نعم') return;
+		if (this.isEnrollmentClosed || !this.studentRequestId || this.deliveryRegistered !== 'نعم') return;
 		window.open(this.deliveryWhatsAppUrl, '_blank', 'noopener');
 	}
 
+	get studentDeliveryMessage(): string {
+		return [
+			'طلب استلام كود التفعيل',
+			`الرقم المرجعي: ${this.studentReferenceCode || this.studentRequestId}`,
+			`الاسم: ${this.studentName.trim()}`,
+			`واتساب: ${this.studentWhatsapp.trim()}`,
+			`تليجرام: ${this.studentTelegram.trim()}`,
+			`المشرف: ${this.studentSupervisor}`,
+			`نوع المعادلة: ${this.subscriptionProgramLabel}`,
+			`نوع الجروب: ${this.studentGroupType}`,
+			`حولت على رقم: ${this.studentPaymentRecipient}`,
+			`حولت من رقم: ${this.studentTransferFrom.trim()}`,
+			`وقت التحويل: ${this.formatTransferAtForWhatsApp(this.studentTransferAt)}`,
+			`المدرسة: ${this.studentSchool.trim()}`,
+			'سيتم مراجعة بيانات التحويل والتواصل معك بعد تسجيل الطلب.'
+		].join('\n');
+	}
+
+	private formatTransferAtForWhatsApp(value: string): string {
+		const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || '');
+		if (!match) return value || '—';
+
+		const [, year, month, day, rawHour, minutes] = match;
+		const hour = Number(rawHour);
+		const hour12 = hour % 12 || 12;
+		const period = hour >= 12 ? 'PM' : 'AM';
+		return `${day}/${month}/${year} ${String(hour12).padStart(2, '0')}:${minutes} ${period}`;
+	}
+
+	get deliveryWhatsAppUrl(): string {
+		return `https://api.whatsapp.com/send/?phone=201080681865&text=${encodeURIComponent(this.studentDeliveryMessage)}&type=phone_number&app_absent=0`;
+	}
+
+	get studentNameValidation(): string {
+		const parts = this.studentName.trim().split(/\s+/).filter(Boolean);
+		if (!this.studentName.trim()) return 'الاسم الثلاثي مطلوب.';
+		return parts.length >= 3 ? '' : 'اكتب الاسم ثلاثيًا: الاسم الأول واسم الأب واسم العائلة.';
+	}
+
+	private validateStudentPhone(value: string, label: string): string {
+		if (!value.trim()) return `${label} مطلوب.`;
+		return /^01\d{9}$/.test(value.trim()) ? '' : 'اكتب رقمًا مصريًا صحيحًا من 11 رقمًا يبدأ بـ 01.';
+	}
+
+	get studentWhatsappValidation(): string { return this.validateStudentPhone(this.studentWhatsapp, 'رقم الواتساب'); }
+	get studentParentWhatsappValidation(): string { return this.validateStudentPhone(this.studentParentWhatsapp, 'رقم ولي الأمر'); }
+	get studentTelegramValidation(): string { return this.validateStudentPhone(this.studentTelegram, 'رقم التليجرام'); }
+	get studentSupervisorValidation(): string { return this.studentSupervisor ? '' : 'اختار المهندسة المشرفة.'; }
+	get studentGroupTypeValidation(): string { return this.studentGroupType ? '' : 'اختار نوع الجروب.'; }
+	get studentPaymentRecipientValidation(): string { return this.studentPaymentRecipient ? '' : 'اختار رقم فودافون كاش الذي حوّلت إليه.'; }
+	get studentTransferFromValidation(): string {
+		const phoneValidation = this.validateStudentPhone(this.studentTransferFrom, 'رقم التحويل');
+		if (phoneValidation) return phoneValidation;
+
+		const transferFrom = this.normalizeStudentPhone(this.studentTransferFrom);
+		const recipientNumbers = (this.subscriptionDetails?.vodafoneNumbers || []).map(wallet => this.normalizeStudentPhone(wallet.number));
+		return recipientNumbers.includes(transferFrom)
+			? 'مينفعش تكتب رقمًا من أرقام فودافون كاش التي حوّلت إليها. اكتب رقم الشخص الذي حوّلت منه.'
+			: '';
+	}
+	private normalizeStudentPhone(value: string): string {
+		return value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/\D/g, '');
+	}
+	get studentTransferMax(): string { const now = new Date(); const pad = (value: number) => String(value).padStart(2, '0'); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`; }
+	get studentTransferAtValidation(): string {
+		if (!this.studentTransferAt) return 'وقت وتاريخ التحويل مطلوبان.';
+		const transferDate = new Date(this.studentTransferAt);
+		if (Number.isNaN(transferDate.getTime())) return 'اختار تاريخًا ووقتًا صحيحين.';
+		return transferDate.getTime() <= Date.now() ? '' : 'وقت التحويل لا يمكن أن يكون في المستقبل.';
+	}
+	get studentSchoolValidation(): string { return this.studentSchool.trim() ? '' : 'اسم المدرسة مطلوب.'; }
+	get studentPaymentReceiptValidation(): string {
+		return this.studentPaymentReceiptError || (this.studentFormSubmitted && !this.studentPaymentReceipt ? 'صورة إيصال الدفع مطلوبة.' : '');
+	}
+	get studentIdentityCardValidation(): string {
+		return this.studentIdentityCardError || (this.studentFormSubmitted && !this.studentIdentityCard ? 'صورة البطاقة مطلوبة.' : '');
+	}
+
+	selectStudentFile(kind: 'receipt' | 'identity', event: Event): void {
+		const file = (event.target as HTMLInputElement).files?.[0] || null;
+		const error = file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+			? 'الملف يجب أن يكون JPG أو PNG أو WEBP.'
+			: file && file.size > 5 * 1024 * 1024
+				? 'حجم الصورة يجب ألا يتجاوز 5 ميجابايت.'
+				: '';
+		if (kind === 'receipt') {
+			this.studentPaymentReceipt = error ? null : file;
+			this.studentPaymentReceiptError = error;
+		} else {
+			this.studentIdentityCard = error ? null : file;
+			this.studentIdentityCardError = error;
+		}
+	}
+
+	submitSubscriptionRequest(): void {
+		void this.submitSubscriptionRequestAfterStateRefresh();
+	}
+
+	private async submitSubscriptionRequestAfterStateRefresh(): Promise<void> {
+		this.studentFormSubmitted = true;
+		this.studentFormError = '';
+		if (this.studentFormSubmitting) return;
+		this.studentFormSubmitting = true;
+		// A page can remain open across the campaign closing time. Refresh the
+		// server-owned state before validating/submitting so the form never uses
+		// a stale "open" flag after a long pause or a laptop sleep.
+		await this.refreshSubscriptionState();
+		if (this.isEnrollmentClosed) {
+			this.studentFormError = this.enrollmentReopenMessage || 'التسجيل مغلق حاليًا.';
+			this.studentFormSubmitting = false;
+			return;
+		}
+		if (this.studentNameValidation || this.studentWhatsappValidation || this.studentParentWhatsappValidation || this.studentTelegramValidation || this.studentSupervisorValidation || this.studentGroupTypeValidation || this.studentPaymentRecipientValidation || this.studentTransferFromValidation || this.studentTransferAtValidation || this.studentSchoolValidation || this.studentPaymentReceiptValidation || this.studentIdentityCardValidation) {
+			this.studentFormError = 'من فضلك أكمل كل البيانات المطلوبة.';
+			this.studentFormSubmitting = false;
+			return;
+		}
+		const body = new FormData();
+		body.append('name', this.studentName.trim()); body.append('whatsapp', this.studentWhatsapp.trim()); body.append('parentWhatsapp', this.studentParentWhatsapp.trim()); body.append('telegram', this.studentTelegram.trim());
+		body.append('supervisor', this.studentSupervisor); body.append('groupType', this.studentGroupType); body.append('paymentRecipient', this.studentPaymentRecipient); body.append('transferFrom', this.studentTransferFrom.trim());
+		body.append('transferAt', this.studentTransferAt); body.append('school', this.studentSchool.trim()); body.append('program', this.subscriptionProgramLabel);
+		if (this.studentPaymentReceipt) body.append('paymentReceipt', this.studentPaymentReceipt);
+		if (this.studentIdentityCard) body.append('identityCard', this.studentIdentityCard);
+		this.http.post<{ success: boolean; requestId: string; request?: { referenceCode?: string }; message: string }>('/api/subscription-requests', body).pipe(
+			retry({
+				count: 1,
+				delay: (error: any) => {
+					// Retry only transient infrastructure failures for pages kept open
+					// for a long time; validation and duplicate responses are untouched.
+					const status = Number(error?.status || 0);
+					if (![0, 500, 502, 503, 504].includes(status)) throw error;
+					return timer(800);
+				}
+			}),
+			finalize(() => {
+				this.studentFormSubmitting = false;
+				this.changeDetector.detectChanges();
+			})
+		).subscribe({
+			next: result => {
+				this.studentRequestId = result.requestId;
+				this.studentReferenceCode = result.request?.referenceCode || '';
+				this.studentRequestMessage = result.message;
+				this.deliveryName = this.studentName;
+				this.deliveryRegistered = 'نعم';
+					this.materialsTelegramName = this.studentName;
+					this.scrollToRegistrationStepStart();
+			},
+			error: error => {
+				const serverMessage = typeof error?.error === 'string' ? error.error : error?.error?.message;
+				this.studentFormError = serverMessage || 'تعذر تسجيل الطلب. حاول مرة أخرى.';
+				if (error?.status === 409 && /مغلق|انتهى|closed/i.test(String(serverMessage || ''))) {
+					this.isEnrollmentClosed = true;
+					this.enrollmentReopenMessage = 'انتهى وقت الاشتراك، وسيتم فتح التسجيل مع بداية فترة الاشتراك القادمة.';
+				}
+			}
+		});
+	}
+
+	private async refreshSubscriptionState(): Promise<void> {
+		if (typeof window === 'undefined') return;
+		const contentKey = this.getSubscriptionContentKey(window.location.pathname);
+		try {
+			const state = await firstValueFrom(
+				this.monthlyContent.loadPageState<any>(contentKey).pipe(
+					timeout({ each: 8000 }),
+					defaultIfEmpty(null)
+				)
+			);
+			if (state) this.applyLoadedState(state);
+		} catch {
+			// Keep the current form usable if a refresh is temporarily unavailable;
+			// the API remains the final source of truth during submission.
+		}
+	}
+
+	private scrollToRegistrationStepStart(): void {
+		if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+		const restore = (): void => {
+			const step = document.querySelector<HTMLElement>('#subscription-registration-step');
+			if (!step) return;
+			const headerOffset = 92;
+			const targetTop = Math.max(0, window.scrollY + step.getBoundingClientRect().top - headerOffset);
+			window.scrollTo(0, targetTop);
+			if (document.scrollingElement) document.scrollingElement.scrollTop = targetTop;
+		};
+
+		this.changeDetector.detectChanges();
+		window.requestAnimationFrame(restore);
+		window.requestAnimationFrame(() => window.requestAnimationFrame(restore));
+		window.setTimeout(restore, 0);
+		window.setTimeout(restore, 80);
+		window.setTimeout(restore, 220);
+	}
+
 	get materialsTelegramUrl(): string {
-		const message = [`الاسم الثلاثي: ${this.materialsTelegramName.trim()}`, `نوع المعادلة: ${this.subscriptionProgramLabel}`].join('\n');
+		const message = [
+			`الاسم الثلاثي: ${this.materialsTelegramName.trim()}`,
+			`نوع المعادلة: ${this.subscriptionProgramLabel}`,
+			`نوع الجروب: ${this.studentGroupType}`
+		].join('\n');
 		return `https://t.me/AssAm268?text=${encodeURIComponent(message)}`;
 	}
 	materialsTelegramName = '';
@@ -128,17 +362,20 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 
 		if (document.visibilityState === 'visible') {
 			this.shuffleVodafoneNumbers();
+			void this.refreshSubscriptionState();
 		}
 	};
 
 	private handleWindowFocus = () => {
 		this.shuffleVodafoneNumbers();
+		void this.refreshSubscriptionState();
 	};
 
 	private applyLoadedState(state: any): void {
 		if (!state) {
 			return;
 		}
+		this.isSubscriptionStateLoaded = true;
 		this.isScheduleReady = true;
 
 		const configuredExpiry = String(state.enrollmentWindow?.expiresAt || '');
@@ -171,13 +408,18 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 			this.subscriptionDetails = {
 				...this.subscriptionDetails,
 				...loaded,
+				// Keep the configured engineering Arabic video visible during the
+				// first CMS refresh instead of waiting for a later interaction.
+				videoUrl: String(loaded.videoUrl || '').trim() || this.subscriptionDetails.videoUrl,
 				whatsappNumber: '201080681865',
-				review: {
+					review: {
 					...this.subscriptionDetails.review,
 					...(loaded.review ?? {}),
 					name: loaded.review?.name ?? this.subscriptionDetails.review.name,
-					price: loaded.review?.price ?? loaded.groupB?.price ?? loaded.groupA?.price ?? this.subscriptionDetails.review.price
+					price: loaded.review?.price ?? this.subscriptionDetails.review.price
 				},
+				pricingGroups: Array.isArray(loaded.pricingGroups) ? loaded.pricingGroups.map((group: any) => ({ ...group, name: String(group.name ?? '') })) : this.subscriptionDetails.pricingGroups,
+				features: [...new Set([...SUBSCRIPTION_FEATURES, ...(Array.isArray(loaded.features) ? loaded.features : [])])],
 				googleForm: {
 					...this.subscriptionDetails.googleForm,
 					...(legacyForm ?? {})
@@ -227,19 +469,17 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 
 	subscriptionDetails = {
 		month: 'الشهر الأول — أكتوبر',
+		videoUrl: '',
+		pricingGroups: [
+			{ key: 'groupA', label: 'جروب A', name: 'اشتراك جروب A', price: '800', isActive: true },
+			{ key: 'groupB', label: 'جروب B', name: 'اشتراك جروب B', price: '800', isActive: true }
+		],
 		review: {
 			name: 'اشتراك الشهر الأول',
 			price: '800'
 		},
 		currency: 'ج',
-		features: [
-			'محاضرات تأسيسية من الصفر',
-			'محتوى السبورة (PDF)',
-			'حل الواجبات بالتفصيل',
-			'اختبارات إلكترونية تقييمية أسبوعياً',
-			'متابعة شخصية من التيم',
-			'سيستم متابعة لمتابعة المستوى'
-		],
+		features: [...SUBSCRIPTION_FEATURES],
 		googleForm: {
 			label: 'اشتراك الشهر الأول — دفعة 2027',
 			description: 'فورم اشتراك شهر أكتوبر',
@@ -313,25 +553,47 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 			.subscribe(state => this.applyLoadedState(state));
 	}
 
+	ngAfterViewInit(): void {
+		this.startComputerHeroVideo();
+	}
+
+	private startComputerHeroVideo(): void {
+		if (typeof window === 'undefined') return;
+		const video = this.computerHeroVideo?.nativeElement;
+		if (!video) return;
+
+		// Some browsers keep a muted autoplay video paused until the first user
+		// interaction unless the muted property is set explicitly in JavaScript.
+		video.muted = true;
+		video.defaultMuted = true;
+		video.setAttribute('muted', '');
+		video.playsInline = true;
+
+		const play = (): void => {
+			void video.play().catch(() => {
+				// Retry once after the media has had a chance to attach its first frame.
+				window.setTimeout(() => void video.play().catch(() => undefined), 250);
+			});
+		};
+
+		if (video.readyState >= 2) play();
+		else video.addEventListener('canplay', play, { once: true });
+	}
+
 	private getSubscriptionContentKey(pathname: string): CmsPageKey {
 		if (pathname.includes('computers')) return pathname.endsWith('-en') ? 'subscription-computers-en' : 'subscription-computers-ar';
 		return pathname.endsWith('-en') ? 'subscription-engineering-en' : 'subscription-engineering-ar';
 	}
 
 	private applySubscriptionProgram(): void {
-		// Render the countdown with the hero on the first paint. The CMS value
-		// replaces this fallback as soon as it arrives, without inserting the
-		// section late and making it miss the hero animation.
-		this.enrollmentExpiresAt = this.defaultEnrollmentExpiresAt;
-		this.closingDate = new Date(this.defaultEnrollmentExpiresAt);
-		this.isCountdownEnabled = true;
-		this.updateClosingCountdown();
-		if (!this.closingTimer && !this.isEnrollmentClosed) {
-			this.closingTimer = setInterval(() => this.updateClosingCountdown(), 1000);
-		}
+		// Enrollment status comes from the CMS. Do not derive a closed state from
+		// the old fallback date before the page state has loaded.
+		this.enrollmentExpiresAt = '';
+		this.closingDate = null;
+		this.isCountdownEnabled = false;
 		this.subscriptionDetails = {
 			...this.subscriptionDetails,
-			month: this.subscriptionProgramLabel,
+			videoUrl: !this.isComputersSubscription && !this.isEnglishSubscription ? this.engineeringArabicVideoUrl : '',
 			review: {
 				...this.subscriptionDetails.review,
 				name: this.subscriptionProgramLabel,
@@ -441,26 +703,52 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 		this.isVideoLoaded = true;
 	}
 
+	private getConfiguredVideoId(): string {
+		const value = String((this.subscriptionDetails as any).videoUrl || '').trim();
+		if (!value) return '';
+		if (/^[\w-]{11}$/.test(value)) return value;
+		try {
+			const url = new URL(value);
+			if (!/(^|\.)youtube(?:-nocookie)?\.com$/.test(url.hostname) && url.hostname !== 'youtu.be') return '';
+			if (url.hostname === 'youtu.be') return url.pathname.slice(1).split('/')[0].slice(0, 11);
+			if (url.pathname === '/watch') return (url.searchParams.get('v') || '').slice(0, 11);
+			const match = url.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})/);
+			return match?.[1] || '';
+		} catch {
+			return '';
+		}
+	}
+
+	hasConfiguredVideo(): boolean {
+		return Boolean(this.getConfiguredVideoId());
+	}
+
 	getVideoEmbedUrl(): SafeResourceUrl {
-		const videoId = 'T-5MVk5jq9Q';
+		const videoId = this.getConfiguredVideoId();
 		const origin = typeof window !== 'undefined' ? window.location.origin : 'https://appmo3adla.com';
+		const cacheKey = `${videoId}|${origin}`;
+		if (this.cachedVideoEmbedUrl && this.cachedVideoEmbedKey === cacheKey) return this.cachedVideoEmbedUrl;
 		const params = new URLSearchParams({
 			autoplay: '1',
+			mute: '1',
+			playsinline: '1',
 			rel: '0',
 			origin,
 			widget_referrer: `${origin}/`,
 		});
 		const url = `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
-		return this.sanitizer.bypassSecurityTrustResourceUrl(url);
+		this.cachedVideoEmbedKey = cacheKey;
+		this.cachedVideoEmbedUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
+		return this.cachedVideoEmbedUrl;
 	}
 
 	getVideoThumbnail(): string {
-		const videoId = 'T-5MVk5jq9Q';
+		const videoId = this.getConfiguredVideoId();
 		return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 	}
 
 	getVideoWatchUrl(): string {
-		return 'https://youtu.be/T-5MVk5jq9Q';
+		return String((this.subscriptionDetails as any).videoUrl || '').trim();
 	}
 
 	private shuffleVodafoneNumbers(): void {
@@ -495,11 +783,17 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 
 	getForm(): ReviewFormConfig {
 		const form = this.subscriptionDetails.googleForm as ReviewFormConfig;
-		return { ...form, label: displayProgramLabel(form.label), description: displayProgramLabel(form.description), buttonText: displayProgramLabel(form.buttonText) };
+		return {
+			...form,
+			label: form.label || `فورم ${this.subscriptionProgramLabel}`,
+			description: form.description || `فورم ${this.subscriptionProgramLabel}`,
+			buttonText: form.buttonText || `سجل ${this.subscriptionProgramLabel}`
+		};
 	}
 
 	getPrice(): string {
-		return this.subscriptionDetails.review.price;
+		const selected = this.subscriptionPricingGroups.find(group => group.label === this.studentGroupType);
+		return selected?.price || '—';
 	}
 
 	getReviewName(): string {
@@ -517,9 +811,32 @@ export class SubscriptionAbReviewsPageComponent implements OnInit, OnDestroy {
 		}));
 	}
 
-	getScheduleHeading(): string {
-		return this.getSelectedSchedules()[0]?.group
-			|| `جدول شهر أكتوبر ${this.isComputersSubscription ? 'حاسبات' : 'هندسة'} ${this.isEnglishSubscription ? 'لغات' : 'عربي'}`;
+	getScheduleHeading(schedule?: ScheduleImage | null, index = 0): string {
+		if (schedule?.group) return schedule.group;
+		const fallback = `جدول شهر أكتوبر ${this.isComputersSubscription ? 'حاسبات' : 'هندسة'} ${this.isEnglishSubscription ? 'لغات' : 'عربي'}`;
+		return index > 0 ? `${fallback} ${index + 1}` : fallback;
+	}
+
+	getActiveSchedule(): ScheduleImage | null {
+		const schedules = this.getSelectedSchedules();
+		if (!schedules.length) return null;
+		const index = Math.min(Math.max(this.activeScheduleIndex, 0), schedules.length - 1);
+		return schedules[index];
+	}
+
+	selectSchedule(index: number): void {
+		const count = this.getSelectedSchedules().length;
+		if (count) this.activeScheduleIndex = Math.min(Math.max(index, 0), count - 1);
+	}
+
+	previousSchedule(): void {
+		const count = this.getSelectedSchedules().length;
+		if (count > 1) this.activeScheduleIndex = (this.activeScheduleIndex - 1 + count) % count;
+	}
+
+	nextSchedule(): void {
+		const count = this.getSelectedSchedules().length;
+		if (count > 1) this.activeScheduleIndex = (this.activeScheduleIndex + 1) % count;
 	}
 
 	async downloadSchedule(event: MouseEvent, schedule: ScheduleImage): Promise<void> {

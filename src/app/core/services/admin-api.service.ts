@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, timeout } from 'rxjs';
 
 export interface Lead {
 	id: string; name: string; whatsapp: string; school?: string; studentType?: string;
@@ -17,9 +17,17 @@ export interface Program {
 	features: string[]; isActive: boolean; enrollmentStatus: 'open' | 'closed';
 }
 export interface WheelClaim { token: string; name: string; whatsapp: string; program: string; gift: string; notes?: string; claimedAt: string; }
-export interface FreeCodeRequest { id: string; name: string; whatsapp: string; program: string; requestedAt: string; }
-export interface FreeCodeStatus { enabled: boolean; open: boolean; endsAt: string; limit: number; claimedCount: number; remaining: number | null; }
+export interface FreeCodeInventoryStat { program: string; total: number; available: number; used: number; expired?: number; }
+export interface FreeCodeCampaign { id: string; name: string; endsAt: string; limit: number; requestLimit?: number; deliveryMethod: 'automatic' | 'whatsapp'; inventoryStats?: FreeCodeInventoryStat[]; status: 'active' | 'completed' | 'expired' | 'closed'; enabled: boolean; claimedCount: number; remaining: number | null; createdAt?: string; }
+export interface FreeCodeRequest { id: string; name: string; whatsapp: string; program: string; requestedAt: string; deliveryMethod?: 'automatic' | 'whatsapp'; code?: string; codeExpiresAt?: string; campaignId?: string; campaignName?: string; campaignEndsAt?: string; campaignStatus?: FreeCodeCampaign['status']; }
+export interface FreeCodeStatus { enabled: boolean; open: boolean; endsAt: string; limit: number; claimedCount: number; remaining: number | null; deliveryMethod?: 'automatic' | 'whatsapp'; hasAvailableCode?: boolean; inventoryStats?: FreeCodeInventoryStat[]; campaign?: FreeCodeCampaign | null; campaigns?: FreeCodeCampaign[]; }
 export interface Feedback { id: string; name: string; university?: string; batch?: string; rating: number; message: string; status: 'new' | 'reviewed' | 'published' | 'archived'; createdAt: string; updatedAt?: string | null; }
+export interface SubscriptionRequest { id: string; referenceCode?: string; campaignId: string; campaignName?: string; monthLabel?: string; program: string; name: string; whatsapp: string; parentWhatsapp?: string; telegram: string; supervisor: string; groupType?: string; paymentRecipient: string; transferFrom: string; transferAt: string; school: string; status: 'pending_review' | 'approved' | 'data_issue' | 'sent' | 'withdrawn'; issueReason?: string; adminNote?: string; assignedCode?: string; codeSentAt?: string; reviewedAt?: string; reviewedBy?: string; createdAt: string; updatedAt?: string; documents?: Array<{ id: string; kind: string; originalName?: string; mimeType?: string }> }
+export interface SubscriptionAmountSummary { program: string; totalAmount: number; requestCount: number; amountCount: number; }
+export interface SubscriptionCampaign { id: string; name: string; monthLabel: string; status: 'active' | 'closed' | 'completed'; enabled: boolean; closeAt?: string | null; createdAt: string; updatedAt?: string; }
+export interface SubscriptionRenewalHistoryItem { campaignId: string; campaignName?: string; monthLabel?: string; requestId: string; name: string; program: string; createdAt: string; matchScore: number; matchReasons: string[]; }
+export interface SubscriptionRenewalRow { previous: SubscriptionRenewalHistoryItem & { whatsapp: string; parentWhatsapp?: string; telegram: string; school: string }; current: SubscriptionRenewalHistoryItem | null; matchScore: number; matchReasons: string[]; renewalStatus: 'renewed_confirmed' | 'renewed_likely' | 'not_renewed'; renewalLabel: string; history: SubscriptionRenewalHistoryItem[]; manualOverride?: boolean; }
+export interface SubscriptionRenewalAnalysis { campaigns: SubscriptionCampaign[]; data: SubscriptionRenewalRow[]; stats: { previous: number; renewedConfirmed: number; renewedLikely: number; notRenewed: number }; }
 export interface AdminUser { username: string; role: string; permissions: string[]; isActive: boolean; createdAt?: string; updatedAt?: string; }
 export interface SiteMode { maintenance: boolean; }
 export interface FinanceAccount { id: string; name: string; openingBalance: number; balance?: number; income?: number; expense?: number; net?: number; isActive: boolean; }
@@ -28,7 +36,16 @@ export interface FinanceLoan { id: string; lenderAccountId: string; borrowerAcco
 export interface FinanceAuditLog { id: string; entityType: string; entityId: string; action: string; reason?: string; actor?: string; createdAt: string; beforeData?: any; afterData?: any; }
 export interface FinanceSummary { income: number; expense: number; transfer: number; net: number; balances: FinanceAccount[]; byCategory: Record<string, number>; }
 export interface StudioFinanceResponse { from: string; to: string; account: FinanceAccount; summary: { income: number; expense: number; transfer: number; net: number; balance: number }; transactions: FinanceTransaction[]; }
-export interface FinancePayrollLine { employeeId: number; employeeName: string; base: number; bonus: number; discount: number; net: number; status: 'paid' | 'due'; payment?: any; }
+export interface FinancePayrollLine { employeeId: number; employeeName: string; base: number; bonus: number; discount: number; net: number; status: 'paid' | 'due'; payment?: any; notes?: Array<{ id?: number; text?: string; createdAt?: string } | string>; }
+export interface AnalyticsSummary {
+	from: string; to: string; sessions: number; visitors: number; pageViews: number; averageSessionDuration: number; pagesPerSession: number; leads: number; conversionRate: number;
+	trafficOverTime: Array<{ date: string; value: number }>; devices: Array<{ label: string; value: number }>; countries: Array<{ label: string; value: number }>; regions: Array<{ label: string; value: number }>;
+	referrers: Array<{ label: string; value: number }>; topPages: Array<{ path: string; value: number }>; performance: Array<{ path: string; visitors: number; sessions: number; pageViews: number; averageSessionDuration: number; pagesPerSession: number }>; leadsBySource: Array<{ label: string; value: number }>; leadsByMonth: Array<{ month: string; value: number }>;
+	recentSessions: Array<{ id: string; device: string; browser: string; os: string; landingPath: string; referrer: string; pageViews: number; durationSeconds: number; lastSeen: string; sessionCount: number; sessions: Array<{ id: string; startedAt: string; lastSeen: string; landingPath: string; pageViews: number; durationSeconds: number }> }>;
+}
+export interface AdminActivityEvent { id: string; kind: 'page' | 'action' | string; method: string; path: string; label: string; createdAt: string; durationSeconds: number; }
+export interface AdminActivitySession { token: string; username: string; role: string; loginAt: string; lastSeen: string; logoutAt?: string | null; events?: AdminActivityEvent[]; }
+export interface AnalyticsSessionDetails { id: string; visitorId: string; firstSeen: string; lastSeen: string; startedAt: string; endedAt?: string | null; ipAddress: string; ipHash: string; country: string; region: string; city: string; device: string; browser: string; os: string; referrer: string; landingPath: string; acquisitionSource: string; acquisitionMedium: string; acquisitionCampaign: string; userAgent: string; pageViews: number; durationSeconds: number; pageViewsDetails: Array<{ id: string; path: string; title: string; component: string; enteredAt: string; exitedAt?: string | null; activeSeconds: number; createdAt: string }>; }
 
 @Injectable({ providedIn: 'root' })
 export class AdminApiService {
@@ -36,6 +53,11 @@ export class AdminApiService {
 	private readonly base = '/api';
 
 	getSummary(): Observable<DashboardSummary> { return this.http.get<DashboardSummary>(`${this.base}/admin/dashboard/summary`); }
+	getAnalyticsSummary(from: string, to: string, device = ''): Observable<AnalyticsSummary> { let params = new HttpParams().set('from', from).set('to', to); if (device) params = params.set('device', device); return this.http.get<AnalyticsSummary>(`${this.base}/admin/analytics/summary`, { params }).pipe(timeout({ first: 10000 })); }
+	getAdminActivitySessions(): Observable<{ data: AdminActivitySession[] }> { return this.http.get<{ data: AdminActivitySession[] }>(`${this.base}/admin/analytics/admin-sessions`).pipe(timeout({ first: 10000 })); }
+	getAdminActivitySessionDetails(token: string): Observable<AdminActivitySession> { return this.http.get<AdminActivitySession>(`${this.base}/admin/analytics/admin-sessions/${encodeURIComponent(token)}`).pipe(timeout({ first: 10000 })); }
+	recordAdminPageView(path: string, label: string): Observable<void> { return this.http.post<void>(`${this.base}/admin/analytics/admin-sessions/events`, { path, label }).pipe(timeout({ first: 5000 })); }
+	getAnalyticsSessionDetails(id: string): Observable<any> { return this.http.get<any>(`${this.base}/admin/analytics/sessions/${encodeURIComponent(id)}`).pipe(timeout({ first: 10000 })); }
 	getSiteMode(): Observable<SiteMode> { return this.http.get<SiteMode>(`${this.base}/admin/site-mode`); }
 	setSiteMaintenance(maintenance: boolean): Observable<SiteMode> { return this.http.patch<SiteMode>(`${this.base}/admin/site-mode`, { maintenance }); }
 	listLeads(search = '', status = '', source = '', program = '', from = '', to = '', page = 1, limit = 20, platform = '', campaign = ''): Observable<{ data: Lead[]; pagination: { page: number; limit: number; total: number; pages: number } }> {
@@ -87,11 +109,13 @@ export class AdminApiService {
 	cancelFinanceLoan(id: string, reason: string): Observable<FinanceLoan> { return this.http.post<FinanceLoan>(`${this.base}/admin/finance/loans/${encodeURIComponent(id)}/cancel`, { reason }); }
 	getApplicationFinance(from: string, to: string): Observable<StudioFinanceResponse> { return this.http.get<StudioFinanceResponse>(`${this.base}/admin/finance/application`, { params: new HttpParams().set('from', from).set('to', to) }); }
 	createApplicationFinanceTransaction(payload: { kind: 'income' | 'expense'; amount: number; occurredAt: string; category: string; description: string }): Observable<FinanceTransaction> { return this.http.post<FinanceTransaction>(`${this.base}/admin/finance/application/transactions`, payload); }
+	clearApplicationFinanceMonth(month: string): Observable<{ month: string; count: number; total: number }> { return this.http.post<{ month: string; count: number; total: number }>(`${this.base}/admin/finance/application/expenses/clear-month`, { month }); }
 	updateApplicationFinanceTransaction(id: string, payload: Pick<FinanceTransaction, 'occurredAt' | 'category' | 'description'>): Observable<FinanceTransaction> { return this.http.patch<FinanceTransaction>(`${this.base}/admin/finance/application/transactions/${encodeURIComponent(id)}`, payload); }
 	voidApplicationFinanceTransaction(id: string, reason: string): Observable<FinanceTransaction> { return this.http.post<FinanceTransaction>(`${this.base}/admin/finance/application/transactions/${encodeURIComponent(id)}/void`, { reason }); }
 	listApplicationFinanceAuditLogs(entityId: string): Observable<{ data: FinanceAuditLog[] }> { return this.http.get<{ data: FinanceAuditLog[] }>(`${this.base}/admin/finance/application/audit/${encodeURIComponent(entityId)}`); }
 	getStudioFinance(from: string, to: string): Observable<StudioFinanceResponse> { return this.http.get<StudioFinanceResponse>(`${this.base}/admin/finance/studio`, { params: new HttpParams().set('from', from).set('to', to) }); }
 	createStudioFinanceTransaction(payload: { kind: 'income' | 'expense'; amount: number; occurredAt: string; category: string; description: string }): Observable<FinanceTransaction> { return this.http.post<FinanceTransaction>(`${this.base}/admin/finance/studio/transactions`, payload); }
+	clearStudioFinanceMonth(month: string): Observable<{ month: string; count: number; total: number }> { return this.http.post<{ month: string; count: number; total: number }>(`${this.base}/admin/finance/studio/expenses/clear-month`, { month }); }
 	updateStudioFinanceTransaction(id: string, payload: Pick<FinanceTransaction, 'occurredAt' | 'category' | 'description'>): Observable<FinanceTransaction> { return this.http.patch<FinanceTransaction>(`${this.base}/admin/finance/studio/transactions/${encodeURIComponent(id)}`, payload); }
 	voidStudioFinanceTransaction(id: string, reason: string): Observable<FinanceTransaction> { return this.http.post<FinanceTransaction>(`${this.base}/admin/finance/studio/transactions/${encodeURIComponent(id)}/void`, { reason }); }
 	listStudioFinanceAuditLogs(entityId: string): Observable<{ data: FinanceAuditLog[] }> { return this.http.get<{ data: FinanceAuditLog[] }>(`${this.base}/admin/finance/studio/audit/${encodeURIComponent(entityId)}`); }
@@ -122,9 +146,40 @@ export class AdminApiService {
 	}
 	getFreeCodeSettings(): Observable<FreeCodeStatus> { return this.http.get<FreeCodeStatus>(`${this.base}/admin/free-codes/settings`); }
 	updateFreeCodeSettings(payload: { enabled: boolean; endsAt: string; limit: number }): Observable<FreeCodeStatus> { return this.http.put<FreeCodeStatus>(`${this.base}/admin/free-codes/settings`, payload); }
-	listFreeCodeRequests(page = 1, limit = 20, filters: { search?: string; program?: string; from?: string; to?: string } = {}): Observable<{ data: FreeCodeRequest[]; total: number; pagination: { page: number; limit: number; total: number; pages: number }; status: FreeCodeStatus }> {
+	listFreeCodeCampaigns(): Observable<{ data: FreeCodeCampaign[] }> { return this.http.get<{ data: FreeCodeCampaign[] }>(`${this.base}/admin/free-codes/campaigns`); }
+	createFreeCodeCampaign(payload: { name: string; endsAt: string; limit: number; enabled: boolean; deliveryMethod: 'automatic' | 'whatsapp' }): Observable<FreeCodeCampaign> { return this.http.post<FreeCodeCampaign>(`${this.base}/admin/free-codes/campaigns`, payload); }
+	uploadFreeCodeInventory(campaignId: string, file: File): Observable<{ campaign: FreeCodeCampaign; imported: number; duplicates: number; total: number; inventoryStats: FreeCodeInventoryStat[] }> { const form = new FormData(); form.append('file', file); return this.http.post<{ campaign: FreeCodeCampaign; imported: number; duplicates: number; total: number; inventoryStats: FreeCodeInventoryStat[] }>(`${this.base}/admin/free-codes/campaigns/${encodeURIComponent(campaignId)}/codes`, form); }
+	uploadFreeCodeInventories(campaignId: string, files: Record<string, File | null>, counts: Record<string, number>): Observable<{ campaign: FreeCodeCampaign; imported: number; duplicates: number; total: number; inventoryStats: FreeCodeInventoryStat[] }> {
+		const form = new FormData();
+		const programs = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
+		programs.forEach((program, index) => { const file = files[program]; if (file) form.append(`file_${index}`, file); });
+		form.append('counts', JSON.stringify(counts));
+		return this.http.post<{ campaign: FreeCodeCampaign; imported: number; duplicates: number; total: number; inventoryStats: FreeCodeInventoryStat[] }>(`${this.base}/admin/free-codes/campaigns/${encodeURIComponent(campaignId)}/codes`, form);
+	}
+	getFreeCodeInventory(campaignId: string): Observable<{ campaign: FreeCodeCampaign; data: Array<{ id: string; program: string; code: string; expiresAt?: string; status: string; studentName?: string; whatsapp?: string; usedAt?: string; requestedAt?: string }>; stats: FreeCodeInventoryStat[] }> { return this.http.get<{ campaign: FreeCodeCampaign; data: Array<{ id: string; program: string; code: string; expiresAt?: string; status: string; studentName?: string; whatsapp?: string; usedAt?: string; requestedAt?: string }>; stats: FreeCodeInventoryStat[] }>(`${this.base}/admin/free-codes/campaigns/${encodeURIComponent(campaignId)}/inventory`); }
+	updateFreeCodeCampaign(id: string, payload: Partial<Pick<FreeCodeCampaign, 'name' | 'endsAt' | 'limit' | 'status' | 'enabled'>>): Observable<FreeCodeCampaign> { return this.http.patch<FreeCodeCampaign>(`${this.base}/admin/free-codes/campaigns/${encodeURIComponent(id)}`, payload); }
+	listFreeCodeRequests(page = 1, limit = 20, filters: { search?: string; program?: string; from?: string; to?: string; campaignId?: string } = {}): Observable<{ data: FreeCodeRequest[]; total: number; pagination: { page: number; limit: number; total: number; pages: number }; status: FreeCodeStatus }> {
 		let params = new HttpParams().set('page', page).set('limit', limit);
 		for (const [key, value] of Object.entries(filters)) if (value) params = params.set(key, value);
 		return this.http.get<{ data: FreeCodeRequest[]; total: number; pagination: { page: number; limit: number; total: number; pages: number }; status: FreeCodeStatus }>(`${this.base}/admin/free-codes/requests`, { params });
 	}
+	listSubscriptionRequests(filters: Record<string, string | number> = {}): Observable<{ data: SubscriptionRequest[]; total: number; pagination: { page: number; limit: number; total: number; pages: number }; campaigns: SubscriptionCampaign[]; programs: string[]; supervisors: string[]; amountSummary: SubscriptionAmountSummary[] }> { let params = new HttpParams(); for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== null && value !== '') params = params.set(key, String(value)); return this.http.get<any>(`${this.base}/admin/subscription-requests`, { params }); }
+	exportSubscriptionRequests(filters: Record<string, string | number> = {}): Observable<Blob> { let params = new HttpParams(); for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== null && value !== '') params = params.set(key, String(value)); return this.http.get(`${this.base}/admin/subscription-requests/export`, { params, responseType: 'blob' }); }
+	getSubscriptionRequest(id: string): Observable<SubscriptionRequest> { return this.http.get<SubscriptionRequest>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}`); }
+	updateSubscriptionRequest(id: string, payload: Partial<SubscriptionRequest>): Observable<SubscriptionRequest> { return this.http.patch<SubscriptionRequest>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}`, payload); }
+	deleteSubscriptionRequest(id: string): Observable<{ success: boolean }> { return this.http.delete<{ success: boolean }>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}`); }
+	issueSubscriptionProblem(id: string, reason: string): Observable<SubscriptionRequest> { return this.http.post<SubscriptionRequest>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}/issue`, { reason }); }
+	sendSubscriptionCode(id: string): Observable<SubscriptionRequest> { return this.http.post<SubscriptionRequest>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}/send-code`, {}); }
+	withdrawSubscriptionRequest(id: string): Observable<SubscriptionRequest> { return this.http.post<SubscriptionRequest>(`${this.base}/admin/subscription-requests/${encodeURIComponent(id)}/withdraw`, {}); }
+	listSubscriptionCampaigns(): Observable<{ data: SubscriptionCampaign[] }> { return this.http.get<{ data: SubscriptionCampaign[] }>(`${this.base}/admin/subscription-campaigns`); }
+	getSubscriptionRenewalAnalysis(previousCampaignIds: string[], currentCampaignId: string, program = ''): Observable<SubscriptionRenewalAnalysis> { let params = new HttpParams().set('previousCampaignIds', previousCampaignIds.join(',')).set('currentCampaignId', currentCampaignId); if (program) params = params.set('program', program); return this.http.get<SubscriptionRenewalAnalysis>(`${this.base}/admin/subscription-renewal-analysis`, { params }); }
+	updateSubscriptionRenewalOverride(requestId: string, currentCampaignId: string, status: SubscriptionRenewalRow['renewalStatus'], score: number): Observable<{ requestId: string; currentCampaignId: string; status: string; score: number }> { return this.http.patch<any>(`${this.base}/admin/subscription-renewal-analysis/overrides/${encodeURIComponent(requestId)}`, { currentCampaignId, status, score }); }
+	createSubscriptionCampaign(payload: { name: string; monthLabel: string; closeAt?: string }): Observable<SubscriptionCampaign> { return this.http.post<SubscriptionCampaign>(`${this.base}/admin/subscription-campaigns`, payload); }
+	updateSubscriptionCampaign(id: string, payload: Partial<Pick<SubscriptionCampaign, 'enabled' | 'status'>>): Observable<SubscriptionCampaign> { return this.http.patch<SubscriptionCampaign>(`${this.base}/admin/subscription-campaigns/${encodeURIComponent(id)}`, payload); }
+	deleteSubscriptionCampaign(id: string): Observable<{ success: boolean }> { return this.http.delete<{ success: boolean }>(`${this.base}/admin/subscription-campaigns/${encodeURIComponent(id)}`); }
+	uploadSubscriptionCodes(campaignId: string, files: Record<string, File>, expectedCounts: Record<string, number> = {}): Observable<any> { const form = new FormData(); Object.entries(files).forEach(([key, file]) => form.append(key, file)); form.append('expectedCounts', JSON.stringify(expectedCounts)); return this.http.post<any>(`${this.base}/admin/subscription-campaigns/${encodeURIComponent(campaignId)}/codes`, form); }
+	getSubscriptionInventory(campaignId: string): Observable<any> { return this.http.get<any>(`${this.base}/admin/subscription-campaigns/${encodeURIComponent(campaignId)}/inventory`); }
+	exportSubscriptionInventory(campaignId: string): Observable<Blob> { return this.http.get(`${this.base}/admin/subscription-campaigns/${encodeURIComponent(campaignId)}/inventory/export`, { responseType: 'blob' }); }
+	subscriptionDocumentUrl(id: string, kind: string): string { return `${this.base}/admin/subscription-requests/${encodeURIComponent(id)}/documents/${encodeURIComponent(kind)}`; }
+	getSubscriptionDocument(id: string, kind: string): Observable<Blob> { return this.http.get(this.subscriptionDocumentUrl(id, kind), { responseType: 'blob' }); }
 }

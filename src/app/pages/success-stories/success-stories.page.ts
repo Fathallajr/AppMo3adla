@@ -19,11 +19,21 @@ import { cmsPageDefaults } from '../../core/cms-page.registry';
 })
 export class SuccessStoriesPageComponent implements OnInit {
 	stories: SuccessStory[] = successStories;
+	readonly pageSize = 6;
+	currentPage = 1;
 	eyebrow = 'قصص حقيقية من طلابنا';
 	title = 'كل خطوة صغيرة';
 	highlight = 'بتقرّبك من حلمك';
 	description = 'شوف تجارب طلاب بدأوا من نفس المكان، وكملوا بطريقتهم لحد ما حققوا هدفهم في معادلة كلية الهندسة.';
 	isPageVisible = true;
+
+	get totalPages(): number { return Math.max(1, Math.ceil(this.stories.length / this.pageSize)); }
+	get paginatedStories(): SuccessStory[] {
+		const start = (this.currentPage - 1) * this.pageSize;
+		return this.stories.slice(start, start + this.pageSize);
+	}
+	get pageNumbers(): number[] { return Array.from({ length: this.totalPages }, (_, index) => index + 1); }
+	goToPage(page: number): void { this.currentPage = Math.min(Math.max(page, 1), this.totalPages); }
 
 	constructor(
 		private seo: SeoService,
@@ -53,7 +63,7 @@ export class SuccessStoriesPageComponent implements OnInit {
 			this.title = state?.title || this.title;
 			this.highlight = state?.highlight || this.highlight;
 			this.description = state?.description || this.description;
-			if (Array.isArray(state?.stories) && state.stories.length) this.stories = normalizeSuccessStories(state.stories);
+			if (Array.isArray(state?.stories) && state.stories.length) { this.stories = normalizeSuccessStories(state.stories); this.currentPage = 1; }
 		});
 	}
 

@@ -1,7 +1,29 @@
-<div class="cms-form" *ngIf="data">
-
-	<div class="cms-section">
-		<div class="cms-section-title">حالة الاشتراك</div>
+<div class="cms-form subscription-cms-form" *ngIf="data">
+	<header class="subscription-editor-hero">
+		<div class="subscription-editor-hero__icon">✦</div>
+		<div class="subscription-editor-hero__copy">
+			<span class="subscription-editor-eyebrow">SUBSCRIPTION CONTENT STUDIO</span>
+			<h2>إدارة صفحة الاشتراك</h2>
+			<p>ابنِ تجربة اشتراك واضحة: حالة، سعر، فورم، جدول، دفع ومميزات بدون زحمة.</p>
+		</div>
+		<div class="subscription-editor-status" [class.is-closed]="data.isEnrollmentClosed">
+			<span class="subscription-editor-status__dot"></span>
+			{{ data.isEnrollmentClosed ? 'الاشتراك مغلق' : 'الاشتراك مفتوح' }}
+		</div>
+	</header>
+	<div class="subscription-editor-layout">
+		<aside class="subscription-editor-sidebar">
+			<div class="subscription-editor-sidebar__title">خريطة الصفحة</div>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'status'" (click)="activeSection = 'status'"><b>01</b><span>حالة الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'details'" (click)="activeSection = 'details'"><b>02</b><span>تفاصيل الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'video'" (click)="activeSection = 'video'"><b>03</b><span>فيديو الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'schedule'" (click)="activeSection = 'schedule'"><b>04</b><span>جدول الاشتراك</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'vodafone'" (click)="activeSection = 'vodafone'"><b>05</b><span>أرقام الدفع</span></button>
+			<button type="button" class="subscription-editor-nav-item" [class.is-active]="activeSection === 'features'" (click)="activeSection = 'features'"><b>06</b><span>مميزات الاشتراك</span></button>
+			<div class="subscription-editor-tip"><strong>قبل النشر</strong><p>راجع السعر والرابط والجدول، ثم اضغط حفظ على السيرفر لتظهر التعديلات للطلاب.</p></div>
+		</aside>
+		<main class="subscription-editor-main">
+	<details *ngIf="activeSection === 'status'" open class="cms-section cms-section--collapsible">
 		<div class="cms-toggle-wrap" style="margin-bottom:0.75rem">
 			<label class="cms-switch">
 				<input type="checkbox" [(ngModel)]="data.isEnrollmentClosed" />
@@ -26,91 +48,63 @@
 				<span class="cms-help" *ngIf="data.enrollmentWindow.expiresAt">ينتهي: {{ data.enrollmentWindow.expiresAt | date:'short' }}</span>
 			</div>
 		</div>
-	</div>
+	</details>
 
-	<div class="cms-section">
-		<div class="cms-section-title">تفاصيل الاشتراك</div>
+	<details *ngIf="activeSection === 'details'" open class="cms-section cms-section--collapsible">
 		<div class="cms-row">
 			<div class="cms-field">
-				<label class="cms-label">العنوان / الشهر</label>
-				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.month" placeholder="مراجعات شهر يونيو 2026" />
+				<label class="cms-label">عنوان الشهر في الهيرو</label>
+				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.month" placeholder="شهر أكتوبر" />
+				<div class="cms-help">هذا النص يظهر أسفل اسم المعادلة في أعلى الصفحة، ولكل صفحة اشتراك قيمة مستقلة.</div>
 			</div>
 			<div class="cms-field">
 				<label class="cms-label">العملة</label>
 				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.currency" placeholder="ج" style="max-width:80px" />
 			</div>
 		</div>
-		<div class="cms-row">
-			<div class="cms-field">
-				<label class="cms-label">اسم الاشتراك</label>
-				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.review.name" placeholder="مراجعات A-B" />
+		<div class="cms-field">
+			<label class="cms-label">اسم الاشتراك</label>
+			<input class="cms-input" [(ngModel)]="data.subscriptionDetails.review.name" placeholder="مراجعات A-B" />
+		</div>
+		<div class="cms-subsection">
+			<div class="cms-section-title">أسعار الجروبات</div>
+			<p class="cms-help">كل جروب له اسم وسعر مستقل. السعر الظاهر للطالب يتغير حسب الجروب الذي يختاره، بدون سعر موحّد بديل.</p>
+			<div class="cms-array-list">
+				<div class="cms-array-item cms-pricing-group-item" *ngFor="let group of data.subscriptionDetails.pricingGroups; let i = index">
+					<div class="cms-array-item__num cms-pricing-group-item__title">جروب {{ i + 1 }}</div>
+					<div class="cms-row cms-pricing-group-fields">
+						<div class="cms-field"><label class="cms-label">اسم الجروب في الاختيار</label><input class="cms-input" [(ngModel)]="group.label" placeholder="جروب A" /></div>
+						<div class="cms-field"><label class="cms-label">النص الظاهر داخل الكارت</label><input class="cms-input" [(ngModel)]="group.name" placeholder="اكتب النص كما سيظهر للطالب" /></div>
+						<div class="cms-field"><label class="cms-label">السعر</label><input class="cms-input" [(ngModel)]="group.price" placeholder="800" dir="ltr" /></div>
+					</div>
+					<div class="cms-pricing-group-actions"><label class="cms-switch"><input type="checkbox" [(ngModel)]="group.isActive" /><span class="cms-slider"></span></label><button type="button" class="cms-remove-button" (click)="removePricingGroup(i)">حذف</button></div>
+				</div>
 			</div>
-			<div class="cms-field">
-				<label class="cms-label">سعر الاشتراك الموحد</label>
-				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.review.price" placeholder="800" dir="ltr" />
-			</div>
+			<button type="button" class="cms-button cms-button--secondary" (click)="addPricingGroup()">+ إضافة جروب</button>
 		</div>
 		<div class="cms-field" style="margin-bottom:0">
 			<label class="cms-label">رقم واتساب للدعم</label>
 			<input class="cms-input" [(ngModel)]="data.subscriptionDetails.whatsappNumber" placeholder="201080681865" dir="ltr" />
 		</div>
-	</div>
+	</details>
 
-	<div class="cms-section">
-	<div class="cms-section-title">فورم الاشتراك الموحد</div>
-		<div class="cms-subsection">
-			<div class="cms-row">
-				<div class="cms-field">
-					<label class="cms-label">رابط الفورم الموحد</label>
-					<input class="cms-input" [(ngModel)]="data.subscriptionDetails.googleForm.link" placeholder="https://forms.gle/..." dir="ltr" />
-				</div>
-			</div>
-			<div class="cms-row">
-				<div class="cms-field" style="margin-bottom:0">
-					<label class="cms-label">نص الزر</label>
-					<input class="cms-input" [(ngModel)]="data.subscriptionDetails.googleForm.buttonText" placeholder="سجل فورم المراجعة" />
-				</div>
-				<div class="cms-field" style="margin-bottom:0">
-					<label class="cms-label">الوصف</label>
-					<input class="cms-input" [(ngModel)]="data.subscriptionDetails.googleForm.description" placeholder="وصف الفورم" />
-				</div>
-			</div>
+	<details *ngIf="activeSection === 'video'" open class="cms-section cms-section--collapsible">
+		<div class="cms-field" style="margin-bottom:0">
+			<label class="cms-label">رابط فيديو YouTube</label>
+			<input class="cms-input" [(ngModel)]="data.subscriptionDetails.videoUrl" placeholder="https://youtu.be/... أو https://www.youtube.com/watch?v=..." dir="ltr" />
+			<div class="cms-help">يظهر الفيديو في صفحة الاشتراك الحالية فقط. اترك الحقل فارغًا لإخفائه.</div>
 		</div>
-	</div>
+	</details>
 
-	<div class="cms-section">
-		<div class="cms-section-title">أرقام فودافون كاش ({{ data.subscriptionDetails.vodafoneNumbers.length }})</div>
-		<div class="cms-array-list">
-			<div class="cms-array-item" *ngFor="let w of data.subscriptionDetails.vodafoneNumbers; let i = index">
-				<div style="flex:1">
-					<div class="cms-array-item__num">رقم {{ i + 1 }}</div>
-					<div class="cms-row">
-						<div class="cms-field" style="margin-bottom:0">
-							<label class="cms-label">الرقم</label>
-							<input class="cms-input" [(ngModel)]="w.number" placeholder="01xxxxxxxxx" dir="ltr" />
-						</div>
-						<div class="cms-field" style="margin-bottom:0">
-							<label class="cms-label">اسم الصاحب (مع التمويه)</label>
-							<input class="cms-input" [(ngModel)]="w.owner" placeholder="Ahmed A*****" />
-						</div>
-					</div>
-				</div>
-				<button type="button" class="cms-array-item__del" (click)="removeVodafone(i)">×</button>
-			</div>
-		</div>
-		<button type="button" class="cms-add-btn" (click)="addVodafone()">+ إضافة رقم</button>
-	</div>
-
-	<div class="cms-section">
-		<div class="cms-section-title">جدول الاشتراك</div>
+	<details *ngIf="activeSection === 'schedule'" open class="cms-section cms-section--collapsible cms-section--schedule">
 		<div class="cms-help" *ngIf="uploadError" style="color:#b42318; margin-bottom:0.75rem">{{ uploadError }}</div>
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let img of data.subscriptionDetails.scheduleImages; let i = index">
 				<div style="flex:1">
 					<div class="cms-array-item__num">جدول {{ i + 1 }}</div>
 					<div class="cms-field">
-						<label class="cms-label">اسم الجدول</label>
-						<input class="cms-input" [(ngModel)]="img.group" placeholder="جدول مراجعات A-B" />
+							<label class="cms-label">الجروب / اسم الجدول</label>
+							<input class="cms-input" [(ngModel)]="img.group" placeholder="جروب A — جدول شهر أكتوبر" />
 					</div>
 					<div class="cms-field">
 						<label class="cms-label">صورة الجدول</label>
@@ -136,10 +130,31 @@
 			</div>
 		</div>
 		<button type="button" class="cms-add-btn" (click)="addSchedule()">+ إضافة جدول</button>
-	</div>
+	</details>
 
-	<div class="cms-section">
-		<div class="cms-section-title">مميزات الاشتراك</div>
+	<details *ngIf="activeSection === 'vodafone'" open class="cms-section cms-section--collapsible cms-section--vodafone">
+		<div class="cms-array-list">
+			<div class="cms-array-item" *ngFor="let w of data.subscriptionDetails.vodafoneNumbers; let i = index">
+				<div style="flex:1">
+					<div class="cms-array-item__num">رقم {{ i + 1 }}</div>
+					<div class="cms-row">
+						<div class="cms-field" style="margin-bottom:0">
+							<label class="cms-label">الرقم</label>
+							<input class="cms-input" [(ngModel)]="w.number" placeholder="01xxxxxxxxx" dir="ltr" />
+						</div>
+						<div class="cms-field" style="margin-bottom:0">
+							<label class="cms-label">اسم الصاحب (مع التمويه)</label>
+							<input class="cms-input" [(ngModel)]="w.owner" placeholder="Ahmed A*****" />
+						</div>
+					</div>
+				</div>
+				<button type="button" class="cms-array-item__del" (click)="removeVodafone(i)">×</button>
+			</div>
+		</div>
+		<button type="button" class="cms-add-btn" (click)="addVodafone()">+ إضافة رقم</button>
+	</details>
+
+	<details *ngIf="activeSection === 'features'" open class="cms-section cms-section--collapsible">
 		<div class="cms-array-list">
 			<div class="cms-array-item" *ngFor="let f of data.subscriptionDetails.features; let i = index">
 				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.features[i]" placeholder="ميزة..." style="flex:1" />
@@ -147,17 +162,8 @@
 			</div>
 		</div>
 		<button type="button" class="cms-add-btn" (click)="addFeature()">+ إضافة ميزة</button>
-	</div>
+	</details>
 
-	<div class="cms-section">
-		<div class="cms-section-title">البيانات المطلوبة بعد الدفع</div>
-		<div class="cms-array-list">
-			<div class="cms-array-item" *ngFor="let r of data.subscriptionDetails.requiredInfo; let i = index">
-				<input class="cms-input" [(ngModel)]="data.subscriptionDetails.requiredInfo[i]" placeholder="بيان مطلوب..." style="flex:1" />
-				<button type="button" class="cms-array-item__del" (click)="removeRequired(i)">×</button>
-			</div>
-		</div>
-		<button type="button" class="cms-add-btn" (click)="addRequired()">+ إضافة بيان</button>
+		</main>
 	</div>
-
 </div>

@@ -48,7 +48,7 @@ export class SchoolsPageComponent {
       name,
       type: typeOverride || (category.includes('تكنولوجية') ? 'مدرسة تكنولوجية' : (category === 'المعاهد الفنية' ? 'معهد فني' : 'مدرسة صناعية')),
 			category,
-			logo: logo || '/assets/schools/tech-school.png',
+			logo: logo || '/assets/schools/school-placeholder.svg',
 			programs
 		});
 	}
@@ -619,6 +619,19 @@ export class SchoolsPageComponent {
       ).length;
     }
 		return this.allSchools.filter(school => school.category === category).length;
+	}
+
+	getSchoolImageFallback(event: Event): void {
+		const image = event.target as HTMLImageElement;
+		const current = image.getAttribute('src') || '';
+		if (/\.(png|jpe?g)(?:[?#].*)?$/i.test(current)) {
+			const webp = current.replace(/\.(png|jpe?g)(?=([?#]|$))/i, '.webp');
+			if (webp !== current) {
+				image.src = webp;
+				return;
+			}
+		}
+		image.src = '/assets/schools/school-placeholder.svg';
 	}
 
 	private matchesSelectedFilter(school: { category: string; programs: Array<'engineering' | 'computers'> }): boolean {

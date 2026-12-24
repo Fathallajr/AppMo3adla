@@ -34,6 +34,22 @@ db.exec(`
     id TEXT PRIMARY KEY, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
     actor TEXT DEFAULT '', ip TEXT DEFAULT '', created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS analytics_sessions (
+    id TEXT PRIMARY KEY, visitor_id TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+	started_at TEXT NOT NULL, ended_at TEXT, ip_address TEXT DEFAULT '', ip_hash TEXT DEFAULT '', country TEXT DEFAULT '', region TEXT DEFAULT '', city TEXT DEFAULT '',
+    device TEXT DEFAULT '', browser TEXT DEFAULT '', os TEXT DEFAULT '', referrer TEXT DEFAULT '', landing_path TEXT DEFAULT '',
+    acquisition_source TEXT DEFAULT '', acquisition_medium TEXT DEFAULT '', acquisition_campaign TEXT DEFAULT '', user_agent TEXT DEFAULT '',
+    page_views INTEGER NOT NULL DEFAULT 0, duration_seconds INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS analytics_sessions_last_seen_idx ON analytics_sessions(last_seen);
+  CREATE INDEX IF NOT EXISTS analytics_sessions_visitor_idx ON analytics_sessions(visitor_id);
+  CREATE TABLE IF NOT EXISTS analytics_page_views (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, path TEXT NOT NULL, title TEXT DEFAULT '', component TEXT DEFAULT '',
+    entered_at TEXT NOT NULL, exited_at TEXT, active_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    FOREIGN KEY(session_id) REFERENCES analytics_sessions(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS analytics_page_views_session_idx ON analytics_page_views(session_id);
+  CREATE INDEX IF NOT EXISTS analytics_page_views_created_idx ON analytics_page_views(created_at);
   CREATE TABLE IF NOT EXISTS feedbacks (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, university TEXT DEFAULT '', batch TEXT DEFAULT '',
     rating INTEGER NOT NULL, message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
@@ -48,7 +64,49 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS free_code_requests (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, whatsapp TEXT NOT NULL UNIQUE,
-    program TEXT NOT NULL, requested_at TEXT NOT NULL
+    program TEXT NOT NULL, requested_at TEXT NOT NULL, campaign_id TEXT,
+    delivery_method TEXT NOT NULL DEFAULT 'whatsapp', code TEXT DEFAULT '', code_id TEXT DEFAULT ''
+  );
+  CREATE TABLE IF NOT EXISTS free_code_campaigns (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, ends_at TEXT DEFAULT '',
+    request_limit INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', delivery_method TEXT NOT NULL DEFAULT 'whatsapp',
+    enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT,
+    completed_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS free_code_inventory (
+    id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL, program TEXT NOT NULL,
+    code TEXT NOT NULL, normalized_code TEXT NOT NULL, expires_at TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'available',
+    request_id TEXT, used_at TEXT, created_at TEXT NOT NULL,
+    UNIQUE(campaign_id, program, normalized_code)
+  );
+  CREATE INDEX IF NOT EXISTS free_code_inventory_campaign_program_idx ON free_code_inventory(campaign_id, program, status);
+  CREATE TABLE IF NOT EXISTS subscription_campaigns (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, month_label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+    enabled INTEGER NOT NULL DEFAULT 1, close_at TEXT, created_at TEXT NOT NULL, updated_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS subscription_code_inventory (
+    id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL, program TEXT NOT NULL, code TEXT NOT NULL,
+    normalized_code TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'available', request_id TEXT,
+    used_at TEXT, created_at TEXT NOT NULL, UNIQUE(campaign_id, program, normalized_code)
+  );
+  CREATE INDEX IF NOT EXISTS subscription_code_inventory_idx ON subscription_code_inventory(campaign_id, program, status);
+  CREATE TABLE IF NOT EXISTS subscription_requests (
+    id TEXT PRIMARY KEY, reference_code TEXT NOT NULL DEFAULT '', campaign_id TEXT NOT NULL, program TEXT NOT NULL, name TEXT NOT NULL,
+    whatsapp TEXT NOT NULL, parent_whatsapp TEXT NOT NULL DEFAULT '', telegram TEXT NOT NULL, supervisor TEXT NOT NULL, payment_recipient TEXT NOT NULL,
+    transfer_from TEXT NOT NULL, transfer_at TEXT NOT NULL, school TEXT NOT NULL, group_type TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending_review',
+    issue_reason TEXT DEFAULT '', admin_note TEXT DEFAULT '', assigned_code_id TEXT DEFAULT '', assigned_code TEXT DEFAULT '',
+    code_sent_at TEXT, reviewed_at TEXT, reviewed_by TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS subscription_request_phone_idx ON subscription_requests(campaign_id, program, whatsapp);
+  CREATE TABLE IF NOT EXISTS subscription_request_sequence (id INTEGER PRIMARY KEY CHECK (id = 1), next_value INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS subscription_documents (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL, kind TEXT NOT NULL, original_name TEXT DEFAULT '',
+    mime_type TEXT NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(request_id, kind)
+  );
+  CREATE TABLE IF NOT EXISTS subscription_renewal_overrides (
+    request_id TEXT NOT NULL, current_campaign_id TEXT NOT NULL, status TEXT NOT NULL, score REAL NOT NULL,
+    updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL, PRIMARY KEY(request_id, current_campaign_id)
   );
   CREATE TABLE IF NOT EXISTS assets (
     filename TEXT PRIMARY KEY, mime_type TEXT NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL
@@ -57,6 +115,16 @@ db.exec(`
     token TEXT PRIMARY KEY, expires_at TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'admin',
     username TEXT NOT NULL DEFAULT '', permissions TEXT NOT NULL DEFAULT '[]'
   );
+  CREATE TABLE IF NOT EXISTS admin_activity_sessions (
+    token TEXT PRIMARY KEY, username TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'admin',
+    login_at TEXT NOT NULL, last_seen TEXT NOT NULL, logout_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS admin_activity_events (
+    id TEXT PRIMARY KEY, session_token TEXT NOT NULL, username TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'request', method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS admin_activity_events_session_idx ON admin_activity_events(session_token, created_at);
   CREATE TABLE IF NOT EXISTS admin_users (
     username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, password_salt TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'editor', permissions TEXT NOT NULL DEFAULT '[]',
@@ -104,9 +172,31 @@ db.exec(`
 try { db.prepare("ALTER TABLE admin_sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
 try { db.prepare("ALTER TABLE admin_sessions ADD COLUMN username TEXT NOT NULL DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
 try { db.prepare("ALTER TABLE admin_sessions ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]'").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE analytics_sessions ADD COLUMN ip_address TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
 try { db.prepare("ALTER TABLE leads ADD COLUMN attribution TEXT DEFAULT '{}'").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
 try { db.prepare("ALTER TABLE feedbacks ADD COLUMN batch TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
 try { db.prepare("ALTER TABLE wheel_claims ADD COLUMN notes TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_requests ADD COLUMN campaign_id TEXT").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_requests ADD COLUMN delivery_method TEXT NOT NULL DEFAULT 'whatsapp'").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_requests ADD COLUMN code TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_requests ADD COLUMN code_id TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_campaigns ADD COLUMN delivery_method TEXT NOT NULL DEFAULT 'whatsapp'").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE free_code_inventory ADD COLUMN expires_at TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE subscription_campaigns ADD COLUMN close_at TEXT").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE subscription_requests ADD COLUMN reference_code TEXT NOT NULL DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE subscription_requests ADD COLUMN admin_note TEXT DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE subscription_requests ADD COLUMN group_type TEXT NOT NULL DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+try { db.prepare("ALTER TABLE subscription_requests ADD COLUMN parent_whatsapp TEXT NOT NULL DEFAULT ''").run(); } catch (error) { if (!String(error.message).includes('duplicate column name')) throw error; }
+db.prepare("INSERT OR IGNORE INTO subscription_request_sequence(id,next_value) VALUES (1,1001)").run();
+const missingSubscriptionReferences = db.prepare("SELECT id FROM subscription_requests WHERE reference_code IS NULL OR reference_code = '' ORDER BY created_at, id").all();
+if (missingSubscriptionReferences.length) {
+	let nextReference = Number(db.prepare("SELECT COALESCE(MAX(CAST(reference_code AS INTEGER)),1000) AS value FROM subscription_requests WHERE reference_code <> ''").get().value) + 1;
+	const updateReference = db.prepare('UPDATE subscription_requests SET reference_code=? WHERE id=?');
+	const fillReferences = db.transaction(() => { for (const row of missingSubscriptionReferences) { updateReference.run(String(nextReference).padStart(4, '0'), row.id); nextReference += 1; } });
+	fillReferences();
+	db.prepare('UPDATE subscription_request_sequence SET next_value=? WHERE id=1').run(nextReference);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS subscription_request_reference_idx ON subscription_requests(reference_code)');
 try { db.prepare("ALTER TABLE finance_transactions DROP COLUMN counterparty").run(); } catch (error) { if (!String(error.message).includes('no such column')) throw error; }
 
 function migrateLegacyStore() {
@@ -130,6 +220,24 @@ function migrateLegacyStore() {
 }
 
 migrateLegacyStore();
+
+function ensureFreeCodeCampaignData() {
+	const existing = db.prepare('SELECT id FROM free_code_campaigns LIMIT 1').get();
+	if (!existing) {
+		let settings = {};
+		try { settings = JSON.parse(db.prepare('SELECT value FROM metadata WHERE key = ?').get('batch-2027-free-codes-v1')?.value || '{}'); } catch {}
+		const count = db.prepare('SELECT COUNT(*) AS count FROM free_code_requests').get().count;
+		const limit = Math.max(Number.parseInt(settings.limit, 10) || 0, 0);
+		const endsAt = typeof settings.endsAt === 'string' ? settings.endsAt : '';
+		const status = limit > 0 && count >= limit ? 'completed' : endsAt && Date.parse(endsAt) <= Date.now() ? 'expired' : settings.enabled === false ? 'closed' : 'active';
+		const now = new Date().toISOString();
+		db.prepare('INSERT INTO free_code_campaigns(id,name,ends_at,request_limit,status,enabled,created_at,updated_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?)').run('legacy-free-codes-v1', 'الحملة الحالية', endsAt, limit, status, settings.enabled === false ? 0 : 1, now, now, status === 'completed' ? now : null);
+	}
+	db.prepare("UPDATE free_code_requests SET campaign_id = 'legacy-free-codes-v1' WHERE campaign_id IS NULL OR campaign_id = ''").run();
+}
+ensureFreeCodeCampaignData();
+db.prepare("UPDATE free_code_inventory SET program=REPLACE(REPLACE(program,'معادلة هندسة إنجليزي','معادلة هندسة لغات'),'معادلة حاسبات إنجليزي','معادلة حاسبات لغات')").run();
+db.prepare("UPDATE free_code_requests SET program=REPLACE(REPLACE(program,'معادلة هندسة إنجليزي','معادلة هندسة لغات'),'معادلة حاسبات إنجليزي','معادلة حاسبات لغات')").run();
 
 function ensureFinanceAccounts() {
 	const insert = db.prepare('INSERT OR IGNORE INTO finance_accounts(id,name,opening_balance,is_active,created_at) VALUES (?,?,?,?,?)');
@@ -190,10 +298,19 @@ function updateEmployeeProfile({ employeeId, employee, email, updatedAt }) {
 		const currentEmail = String(current.email || '').trim().toLowerCase();
 		const nextEmail = String(email || '').trim().toLowerCase();
 		if (nextEmail !== currentEmail) {
-			if (db.prepare('SELECT 1 FROM admin_users WHERE username = ?').get(nextEmail)) throw Object.assign(new Error('هذا البريد مستخدم بالفعل.'), { code: 'DUPLICATE_EMAIL' });
-			const result = db.prepare('UPDATE admin_users SET username = ?, updated_at = ? WHERE username = ? AND role = ?').run(nextEmail, updatedAt, currentEmail, 'employee');
-			if (!result.changes) throw Object.assign(new Error('لا يوجد حساب دخول مرتبط بهذا الموظف.'), { code: 'EMPLOYEE_ACCOUNT_NOT_FOUND' });
-			db.prepare('DELETE FROM admin_sessions WHERE username = ?').run(currentEmail);
+			const accountRows = db.prepare('SELECT username, permissions, role FROM admin_users').all();
+			const permissionKeys = new Set([`employee:${employeeId}`, `employee-${employeeId}`, `employee_${employeeId}`, `employees:${employeeId}`]);
+			const employeeAccount = accountRows.find(row => {
+				try {
+					const permissions = Array.isArray(JSON.parse(row.permissions || '[]')) ? JSON.parse(row.permissions || '[]') : [];
+					return permissions.some(value => permissionKeys.has(String(value || '').trim().toLowerCase()));
+				} catch { return false; }
+			}) || accountRows.find(row => String(row.username || '').trim().toLowerCase() === currentEmail);
+			const accountUsername = String(employeeAccount?.username || '').trim();
+			if (!accountUsername) throw Object.assign(new Error('لا يوجد حساب دخول مرتبط بهذا الموظف.'), { code: 'EMPLOYEE_ACCOUNT_NOT_FOUND' });
+			if (db.prepare('SELECT 1 FROM admin_users WHERE lower(username) = lower(?) AND lower(username) <> lower(?)').get(nextEmail, accountUsername)) throw Object.assign(new Error('هذا البريد مستخدم بالفعل.'), { code: 'DUPLICATE_EMAIL' });
+			db.prepare('UPDATE admin_users SET username = ?, updated_at = ? WHERE username = ?').run(nextEmail, updatedAt, accountUsername);
+			db.prepare('DELETE FROM admin_sessions WHERE username = ?').run(accountUsername);
 		}
 		const savedEmployee = { ...current, ...employee, id: current.id, email: nextEmail };
 		const nextPage = { ...page, items: items.map((item, itemIndex) => itemIndex === index ? savedEmployee : item) };
@@ -298,6 +415,8 @@ function readAsset(filename) {
 
 function createAdminSession(token, expiresAt, role = 'admin', username = '', permissions = []) {
 	db.prepare('INSERT INTO admin_sessions(token, expires_at, role, username, permissions) VALUES (?, ?, ?, ?, ?)').run(token, expiresAt, role, username, JSON.stringify(permissions));
+	const now = new Date().toISOString();
+	db.prepare('INSERT INTO admin_activity_sessions(token, username, role, login_at, last_seen) VALUES (?, ?, ?, ?, ?)').run(token, username, role, now, now);
 }
 
 function getAdminSession(token) {
@@ -309,6 +428,25 @@ function getAdminSession(token) {
 
 function deleteAdminSession(token) {
 	db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+}
+function touchAdminActivity(token, username = '', role = 'admin') { const now = new Date().toISOString(); db.prepare(`INSERT INTO admin_activity_sessions(token, username, role, login_at, last_seen) VALUES (?, ?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET username = COALESCE(NULLIF(excluded.username, ''), admin_activity_sessions.username), role = excluded.role, last_seen = CASE WHEN admin_activity_sessions.logout_at IS NULL THEN excluded.last_seen ELSE admin_activity_sessions.last_seen END`).run(token, username, role, now, now); }
+function endAdminActivity(token) { db.prepare('UPDATE admin_activity_sessions SET logout_at = COALESCE(logout_at, ?) WHERE token = ?').run(new Date().toISOString(), token); }
+function endAdminActivitiesForUsername(username) { if (!username) return; db.prepare('UPDATE admin_activity_sessions SET logout_at = COALESCE(logout_at, ?) WHERE username = ? AND logout_at IS NULL').run(new Date().toISOString(), username); }
+function getAdminActivitySession(token) { return db.prepare('SELECT token,username,role,login_at AS loginAt,last_seen AS lastSeen,logout_at AS logoutAt FROM admin_activity_sessions WHERE token = ?').get(token) || null; }
+function closeStaleAdminActivitySessions(idleMs = 5 * 60 * 1000) { const now = Date.now(); const cutoff = new Date(now - Math.max(Number(idleMs) || 0, 0)).toISOString(); db.prepare('UPDATE admin_activity_sessions SET logout_at = COALESCE(logout_at, ?) WHERE logout_at IS NULL AND last_seen < ?').run(new Date(now).toISOString(), cutoff); }
+function listAdminActivitySessions(limit = 100) { closeStaleAdminActivitySessions(); return db.prepare('SELECT token,username,role,login_at AS loginAt,last_seen AS lastSeen,logout_at AS logoutAt FROM admin_activity_sessions ORDER BY login_at DESC LIMIT ?').all(Math.min(Math.max(Number(limit) || 100, 1), 200)); }
+function recordAdminActivityEvent(event) { db.prepare('INSERT INTO admin_activity_events(id,session_token,username,kind,method,path,label,created_at) VALUES (?,?,?,?,?,?,?,?)').run(event.id || crypto.randomUUID(), event.sessionToken, event.username || '', event.kind || 'request', event.method || '', event.path || '', event.label || event.path || '', event.createdAt || new Date().toISOString()); }
+function getAdminActivitySessionDetails(token) {
+	const session = getAdminActivitySession(token);
+	if (!session) return null;
+	const events = db.prepare('SELECT id,kind,method,path,label,created_at AS createdAt FROM admin_activity_events WHERE session_token = ? ORDER BY created_at ASC').all(token);
+	return { ...session, events: events.map((event, index) => ({ ...event, durationSeconds: index < events.length - 1 ? Math.max(0, Math.min(3600, Math.round((Date.parse(events[index + 1].createdAt) - Date.parse(event.createdAt)) / 1000))) : 0 })) };
+}
+function getAnalyticsSessionDetails(id) {
+	const session = db.prepare('SELECT id,visitor_id AS visitorId,first_seen AS firstSeen,last_seen AS lastSeen,started_at AS startedAt,ended_at AS endedAt,ip_address AS ipAddress,ip_hash AS ipHash,country,region,city,device,browser,os,referrer,landing_path AS landingPath,acquisition_source AS acquisitionSource,acquisition_medium AS acquisitionMedium,acquisition_campaign AS acquisitionCampaign,user_agent AS userAgent,page_views AS pageViews,duration_seconds AS durationSeconds FROM analytics_sessions WHERE id = ?').get(id);
+	if (!session) return null;
+	const pageViews = db.prepare('SELECT id,path,title,component,entered_at AS enteredAt,exited_at AS exitedAt,active_seconds AS activeSeconds,created_at AS createdAt FROM analytics_page_views WHERE session_id = ? ORDER BY entered_at ASC').all(id);
+	return { ...session, pageViewsDetails: pageViews };
 }
 function deleteAdminSessionsForUsername(username) { db.prepare('DELETE FROM admin_sessions WHERE username = ?').run(username); }
 
@@ -368,13 +506,65 @@ function buildFreeCodeRequestFilters(filters = {}) {
 	if (from) clauses.push(`date(requested_at) >= date(${add(from)})`);
 	const to = String(filters.to || '').trim();
 	if (to) clauses.push(`date(requested_at) <= date(${add(to)})`);
+	const campaignId = String(filters.campaignId || '').trim();
+	if (campaignId) clauses.push(`r.campaign_id = ${add(campaignId)}`);
 	return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values };
 }
-function createFreeCodeRequest(request) { const result = db.prepare('INSERT INTO free_code_requests(id,name,whatsapp,program,requested_at) VALUES (?,?,?,?,?) ON CONFLICT(whatsapp) DO NOTHING').run(request.id, request.name, request.whatsapp, request.program, request.requestedAt); return result.changes ? request : null; }
-function findFreeCodeRequestByPhone(whatsapp) { return db.prepare('SELECT id,name,whatsapp,program,requested_at AS requestedAt FROM free_code_requests WHERE whatsapp = ?').get(whatsapp) || null; }
-function listFreeCodeRequests() { return db.prepare('SELECT id,name,whatsapp,program,requested_at AS requestedAt FROM free_code_requests ORDER BY requested_at DESC').all(); }
-function listFreeCodeRequestsPage(page = 1, limit = 20, filters = {}) { const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100); const safePage = Math.max(Number(page) || 1, 1); const query = buildFreeCodeRequestFilters(filters); query.values.push(safeLimit, (safePage - 1) * safeLimit); return db.prepare(`SELECT id,name,whatsapp,program,requested_at AS requestedAt FROM free_code_requests ${query.where} ORDER BY requested_at DESC LIMIT ? OFFSET ?`).all(...query.values); }
-function countFreeCodeRequests(filters = {}) { const query = buildFreeCodeRequestFilters(filters); return db.prepare(`SELECT COUNT(*) AS count FROM free_code_requests ${query.where}`).get(...query.values).count; }
+function freeCodeCampaignRow(row) { return row ? { ...row, enabled: Boolean(row.enabled), deliveryMethod: row.deliveryMethod || 'whatsapp', limit: Number(row.requestLimit || 0) } : null; }
+function getFreeCodeCampaign(id) { const row = db.prepare('SELECT id,name,ends_at AS endsAt,request_limit AS requestLimit,status,delivery_method AS deliveryMethod,enabled,created_at AS createdAt,updated_at AS updatedAt,completed_at AS completedAt FROM free_code_campaigns WHERE id = ?').get(id); if (!row) return null; const count = db.prepare('SELECT COUNT(*) AS count FROM free_code_requests WHERE campaign_id = ?').get(id).count; const remaining = row.deliveryMethod === 'automatic' ? db.prepare("SELECT COUNT(*) AS count FROM free_code_inventory WHERE campaign_id=? AND status='available' AND (expires_at IS NULL OR expires_at='' OR datetime(replace(expires_at,'T',' ')) > datetime('now'))").get(id).count : row.requestLimit > 0 ? Math.max(row.requestLimit - count, 0) : null; return { ...freeCodeCampaignRow(row), claimedCount: count, remaining }; }
+function listFreeCodeCampaigns() { return db.prepare('SELECT id,name,ends_at AS endsAt,request_limit AS requestLimit,status,delivery_method AS deliveryMethod,enabled,created_at AS createdAt,updated_at AS updatedAt,completed_at AS completedAt FROM free_code_campaigns ORDER BY created_at DESC').all().map(row => { const count = db.prepare('SELECT COUNT(*) AS count FROM free_code_requests WHERE campaign_id = ?').get(row.id).count; const remaining = row.deliveryMethod === 'automatic' ? db.prepare("SELECT COUNT(*) AS count FROM free_code_inventory WHERE campaign_id=? AND status='available' AND (expires_at IS NULL OR expires_at='' OR datetime(replace(expires_at,'T',' ')) > datetime('now'))").get(row.id).count : row.requestLimit > 0 ? Math.max(row.requestLimit - count, 0) : null; return { ...freeCodeCampaignRow(row), claimedCount: count, remaining }; }); }
+function getActiveFreeCodeCampaign() { const campaigns = listFreeCodeCampaigns(); return campaigns.find(item => item.enabled && item.status === 'active' && (!item.endsAt || Date.parse(item.endsAt) > Date.now()) && (item.limit === 0 || item.claimedCount < item.limit)) || null; }
+function createFreeCodeCampaign(campaign) { db.prepare('INSERT INTO free_code_campaigns(id,name,ends_at,request_limit,status,delivery_method,enabled,created_at,updated_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(campaign.id, campaign.name, campaign.endsAt || '', campaign.limit || 0, campaign.status || 'active', campaign.deliveryMethod || 'whatsapp', campaign.enabled === false ? 0 : 1, campaign.createdAt, campaign.updatedAt || null, null); return getFreeCodeCampaign(campaign.id); }
+function updateFreeCodeCampaign(id, changes) { const fields = [], values = []; if (changes.name !== undefined) { fields.push('name = ?'); values.push(changes.name); } if (changes.endsAt !== undefined) { fields.push('ends_at = ?'); values.push(changes.endsAt || ''); } if (changes.limit !== undefined) { fields.push('request_limit = ?'); values.push(Number(changes.limit) || 0); } if (changes.status !== undefined) { fields.push('status = ?'); values.push(changes.status); } if (changes.deliveryMethod !== undefined) { fields.push('delivery_method = ?'); values.push(changes.deliveryMethod); } if (changes.enabled !== undefined) { fields.push('enabled = ?'); values.push(changes.enabled ? 1 : 0); } fields.push('updated_at = ?'); values.push(new Date().toISOString()); values.push(id); db.prepare(`UPDATE free_code_campaigns SET ${fields.join(', ')} WHERE id = ?`).run(...values); return getFreeCodeCampaign(id); }
+function importFreeCodeInventory(campaignId, rows) { const insert = db.transaction(() => { const inserted = [], duplicates = []; const stmt = db.prepare("INSERT OR IGNORE INTO free_code_inventory(id,campaign_id,program,code,normalized_code,expires_at,status,created_at) VALUES (?,?,?,?,?,?,'available',?)"); for (const row of rows) { const result = stmt.run(crypto.randomUUID(), campaignId, row.program, row.code, row.normalizedCode, row.expiresAt || '', new Date().toISOString()); if (result.changes) inserted.push(row); else duplicates.push(row); } const total = db.prepare('SELECT COUNT(*) AS count FROM free_code_inventory WHERE campaign_id = ?').get(campaignId).count; db.prepare('UPDATE free_code_campaigns SET request_limit = ?, updated_at = ? WHERE id = ?').run(total, new Date().toISOString(), campaignId); return { inserted, duplicates, total }; }); return insert(); }
+function getFreeCodeInventory(campaignId) { return db.prepare('SELECT i.id,i.program,i.code,i.expires_at AS expiresAt,i.status,i.request_id AS requestId,i.used_at AS usedAt,r.name AS studentName,r.whatsapp,r.requested_at AS requestedAt FROM free_code_inventory i LEFT JOIN free_code_requests r ON r.id=i.request_id WHERE i.campaign_id=? ORDER BY i.program,i.created_at').all(campaignId); }
+function getFreeCodeInventoryStats(campaignId) { return db.prepare("SELECT program,COUNT(*) AS total,SUM(CASE WHEN status='available' AND (expires_at IS NULL OR expires_at='' OR datetime(replace(expires_at,'T',' ')) > datetime('now')) THEN 1 ELSE 0 END) AS available,SUM(CASE WHEN status='used' THEN 1 ELSE 0 END) AS used,SUM(CASE WHEN status='available' AND expires_at IS NOT NULL AND expires_at<>'' AND datetime(replace(expires_at,'T',' ')) <= datetime('now') THEN 1 ELSE 0 END) AS expired FROM free_code_inventory WHERE campaign_id=? GROUP BY program ORDER BY program").all(campaignId).map(row => ({ ...row, total:Number(row.total), available:Number(row.available), used:Number(row.used), expired:Number(row.expired) })); }
+function createFreeCodeRequest(request) {
+	const insert = db.transaction(() => {
+		const campaign = getActiveFreeCodeCampaign();
+		if (!campaign) { const error = new Error('FREE_CODE_CAMPAIGN_CLOSED'); error.code = 'FREE_CODE_CAMPAIGN_CLOSED'; throw error; }
+		let code = '', codeId = '';
+		let codeExpiresAt = '';
+		if (campaign.deliveryMethod === 'automatic') { const inventory = db.prepare("SELECT id,code,expires_at AS expiresAt FROM free_code_inventory WHERE campaign_id=? AND program=? AND status='available' AND (expires_at IS NULL OR expires_at='' OR datetime(replace(expires_at,'T',' ')) > datetime('now')) ORDER BY created_at,id LIMIT 1").get(campaign.id, request.program); if (!inventory) { const error = new Error('FREE_CODE_BRANCH_EMPTY'); error.code = 'FREE_CODE_BRANCH_EMPTY'; throw error; } code = inventory.code; codeId = inventory.id; codeExpiresAt = inventory.expiresAt || ''; }
+		else if (campaign.limit > 0 && campaign.claimedCount >= campaign.limit) { const error = new Error('FREE_CODE_CAMPAIGN_FULL'); error.code = 'FREE_CODE_CAMPAIGN_FULL'; throw error; }
+		const result = db.prepare('INSERT INTO free_code_requests(id,name,whatsapp,program,requested_at,campaign_id,delivery_method,code,code_id) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(whatsapp) DO NOTHING').run(request.id, request.name, request.whatsapp, request.program, request.requestedAt, campaign.id, campaign.deliveryMethod || 'whatsapp', code, codeId);
+		if (!result.changes) return null;
+		if (codeId) db.prepare("UPDATE free_code_inventory SET status='used',request_id=?,used_at=? WHERE id=?").run(request.id, request.requestedAt, codeId);
+		if (campaign.deliveryMethod !== 'automatic' && campaign.limit > 0 && campaign.claimedCount + 1 >= campaign.limit) db.prepare("UPDATE free_code_campaigns SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ?").run(request.requestedAt, request.requestedAt, campaign.id);
+		return { ...request, campaignId: campaign.id, deliveryMethod: campaign.deliveryMethod || 'whatsapp', code, codeExpiresAt };
+	});
+	return insert();
+}
+function findFreeCodeRequestByPhone(whatsapp) { return db.prepare('SELECT r.id,r.name,r.whatsapp,r.program,r.requested_at AS requestedAt,r.campaign_id AS campaignId,r.delivery_method AS deliveryMethod,r.code,i.expires_at AS codeExpiresAt,c.name AS campaignName,c.ends_at AS campaignEndsAt,c.status AS campaignStatus FROM free_code_requests r LEFT JOIN free_code_campaigns c ON c.id = r.campaign_id LEFT JOIN free_code_inventory i ON i.id = r.code_id WHERE r.whatsapp = ?').get(whatsapp) || null; }
+function listFreeCodeRequests() { return db.prepare('SELECT r.id,r.name,r.whatsapp,r.program,r.requested_at AS requestedAt,r.campaign_id AS campaignId,r.delivery_method AS deliveryMethod,r.code,i.expires_at AS codeExpiresAt,c.name AS campaignName,c.ends_at AS campaignEndsAt,c.status AS campaignStatus FROM free_code_requests r LEFT JOIN free_code_campaigns c ON c.id = r.campaign_id LEFT JOIN free_code_inventory i ON i.id = r.code_id ORDER BY r.requested_at DESC').all(); }
+function listFreeCodeRequestsPage(page = 1, limit = 20, filters = {}) { const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100); const safePage = Math.max(Number(page) || 1, 1); const query = buildFreeCodeRequestFilters(filters); query.values.push(safeLimit, (safePage - 1) * safeLimit); return db.prepare(`SELECT r.id,r.name,r.whatsapp,r.program,r.requested_at AS requestedAt,r.campaign_id AS campaignId,r.delivery_method AS deliveryMethod,r.code,i.expires_at AS codeExpiresAt,c.name AS campaignName,c.ends_at AS campaignEndsAt,c.status AS campaignStatus FROM free_code_requests r LEFT JOIN free_code_campaigns c ON c.id = r.campaign_id LEFT JOIN free_code_inventory i ON i.id = r.code_id ${query.where} ORDER BY r.requested_at DESC LIMIT ? OFFSET ?`).all(...query.values); }
+function countFreeCodeRequests(filters = {}) { const query = buildFreeCodeRequestFilters(filters); return db.prepare(`SELECT COUNT(*) AS count FROM free_code_requests r ${query.where}`).get(...query.values).count; }
+
+const SUBSCRIPTION_PROGRAMS = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
+function subscriptionCampaignRow(row) { return row ? { ...row, enabled: Boolean(row.enabled) } : null; }
+function listSubscriptionCampaigns() { return db.prepare('SELECT id,name,month_label AS monthLabel,status,enabled,close_at AS closeAt,created_at AS createdAt,updated_at AS updatedAt FROM subscription_campaigns ORDER BY created_at DESC').all().map(subscriptionCampaignRow); }
+function getActiveSubscriptionCampaign() { let campaigns=listSubscriptionCampaigns(); if(!campaigns.length){const now=new Date().toISOString();db.prepare("INSERT INTO subscription_campaigns(id,name,month_label,status,enabled,close_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)").run('subscription-default-2026-11','اشتراكات نوفمبر 2026','نوفمبر 2026','active',1,null,now,now);campaigns=listSubscriptionCampaigns();} return campaigns.find(item => item.enabled && item.status === 'active' && (!item.closeAt || Date.parse(item.closeAt) > Date.now())) || null; }
+function createSubscriptionCampaign(item) { const now = item.createdAt || new Date().toISOString(); const insert = db.transaction(() => { db.prepare("UPDATE subscription_campaigns SET status='closed',enabled=0,updated_at=? WHERE status='active'").run(now); db.prepare('INSERT INTO subscription_campaigns(id,name,month_label,status,enabled,close_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(item.id,item.name,item.monthLabel,item.status || 'active',item.enabled === false ? 0 : 1,item.closeAt || null,now,now); }); insert(); return listSubscriptionCampaigns().find(x => x.id === item.id); }
+function updateSubscriptionCampaign(id, changes) { const fields=[], values=[]; if(changes.name!==undefined){fields.push('name=?');values.push(changes.name);} if(changes.monthLabel!==undefined){fields.push('month_label=?');values.push(changes.monthLabel);} if(changes.status!==undefined){fields.push('status=?');values.push(changes.status);} if(changes.enabled!==undefined){fields.push('enabled=?');values.push(changes.enabled?1:0);} if(changes.closeAt!==undefined){fields.push('close_at=?');values.push(changes.closeAt || null);} fields.push('updated_at=?');values.push(new Date().toISOString(),id); db.prepare(`UPDATE subscription_campaigns SET ${fields.join(',')} WHERE id=?`).run(...values); return listSubscriptionCampaigns().find(x=>x.id===id) || null; }
+function deleteSubscriptionCampaign(id) { const remove = db.transaction(() => { db.prepare('DELETE FROM subscription_documents WHERE request_id IN (SELECT id FROM subscription_requests WHERE campaign_id=?)').run(id); db.prepare('DELETE FROM subscription_requests WHERE campaign_id=?').run(id); db.prepare('DELETE FROM subscription_code_inventory WHERE campaign_id=?').run(id); return db.prepare('DELETE FROM subscription_campaigns WHERE id=?').run(id).changes > 0; }); return remove(); }
+function importSubscriptionCodes(campaignId, rows) { const fn=db.transaction(() => { const inserted=[],duplicates=[]; const stmt=db.prepare("INSERT OR IGNORE INTO subscription_code_inventory(id,campaign_id,program,code,normalized_code,status,created_at) VALUES (?,?,?,?,?,'available',?)"); for(const row of rows){const result=stmt.run(crypto.randomUUID(),campaignId,row.program,row.code,row.normalizedCode,new Date().toISOString()); if(result.changes) inserted.push(row); else duplicates.push(row);} return {inserted,duplicates,total:db.prepare('SELECT COUNT(*) AS count FROM subscription_code_inventory WHERE campaign_id=?').get(campaignId).count}; }); return fn(); }
+function getSubscriptionInventory(campaignId) { return db.prepare('SELECT i.id,i.program,i.code,i.status,i.request_id AS requestId,r.reference_code AS referenceCode,r.name AS studentName,r.whatsapp AS studentWhatsapp,r.parent_whatsapp AS parentWhatsapp,r.telegram AS studentTelegram,r.supervisor,r.group_type AS groupType,r.payment_recipient AS paymentRecipient,r.transfer_from AS transferFrom,r.transfer_at AS transferAt,r.school,r.admin_note AS adminNote,r.created_at AS requestCreatedAt,r.updated_at AS requestUpdatedAt,i.used_at AS usedAt,i.created_at AS createdAt FROM subscription_code_inventory i LEFT JOIN subscription_requests r ON r.id=i.request_id WHERE i.campaign_id=? ORDER BY i.program,i.created_at').all(campaignId); }
+function getSubscriptionInventoryStats(campaignId) { return db.prepare("SELECT program,COUNT(*) AS total,SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,SUM(CASE WHEN status='used' THEN 1 ELSE 0 END) AS used,SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled FROM subscription_code_inventory WHERE campaign_id=? GROUP BY program ORDER BY program").all(campaignId).map(row=>({...row,total:Number(row.total),available:Number(row.available),used:Number(row.used),cancelled:Number(row.cancelled)})); }
+function subscriptionRequestRow(row) { return row ? { ...row, transferAt: row.transferAt || row.transfer_at, createdAt: row.createdAt || row.created_at, updatedAt: row.updatedAt || row.updated_at } : null; }
+function nextSubscriptionReference() { const row = db.prepare('UPDATE subscription_request_sequence SET next_value=next_value+1 WHERE id=1 RETURNING next_value-1 AS value').get(); return String(row.value).padStart(4, '0'); }
+function createSubscriptionRequest(request, documents) { const fn=db.transaction(() => { const campaign=getActiveSubscriptionCampaign(); if(!campaign){const e=new Error('SUBSCRIPTION_CAMPAIGN_CLOSED');e.code='SUBSCRIPTION_CAMPAIGN_CLOSED';throw e;} const existing=db.prepare('SELECT id FROM subscription_requests WHERE campaign_id=? AND program=? AND whatsapp=?').get(campaign.id,request.program,request.whatsapp); if(existing){const e=new Error('DUPLICATE_SUBSCRIPTION');e.code='DUPLICATE_SUBSCRIPTION';throw e;} const referenceCode=nextSubscriptionReference(); db.prepare('INSERT INTO subscription_requests(id,reference_code,campaign_id,program,name,whatsapp,parent_whatsapp,telegram,supervisor,group_type,payment_recipient,transfer_from,transfer_at,school,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,\'pending_review\',?,?)').run(request.id,referenceCode,campaign.id,request.program,request.name,request.whatsapp,request.parentWhatsapp,request.telegram,request.supervisor,request.groupType,request.paymentRecipient,request.transferFrom,request.transferAt,request.school,request.createdAt,request.createdAt); const doc=db.prepare('INSERT INTO subscription_documents(id,request_id,kind,original_name,mime_type,data,created_at) VALUES (?,?,?,?,?,?,?)'); for(const item of documents) doc.run(item.id,request.id,item.kind,item.originalName,item.mimeType,item.data,request.createdAt); }); fn(); return getSubscriptionRequest(request.id); }
+function getSubscriptionRequest(id) { const row=db.prepare('SELECT id,reference_code AS referenceCode,campaign_id AS campaignId,program,name,whatsapp,parent_whatsapp AS parentWhatsapp,telegram,supervisor,group_type AS groupType,payment_recipient AS paymentRecipient,transfer_from AS transferFrom,transfer_at AS transferAt,school,status,issue_reason AS issueReason,admin_note AS adminNote,assigned_code_id AS assignedCodeId,assigned_code AS assignedCode,code_sent_at AS codeSentAt,reviewed_at AS reviewedAt,reviewed_by AS reviewedBy,created_at AS createdAt,updated_at AS updatedAt FROM subscription_requests WHERE id=?').get(id); if(!row)return null; const campaign=db.prepare('SELECT name,month_label AS monthLabel FROM subscription_campaigns WHERE id=?').get(row.campaignId); return {...row,campaignName:campaign?.name||'',monthLabel:campaign?.monthLabel||'',documents:db.prepare('SELECT id,kind,original_name AS originalName,mime_type AS mimeType FROM subscription_documents WHERE request_id=?').all(id)}; }
+function listSubscriptionRequestsPage(page=1,limit=20,filters={}) { const where=[],values=[]; const add=(v)=>{values.push(v);return '?';}; if(filters.search){const x=`%${filters.search}%`;where.push(`(r.reference_code LIKE ${add(x)} OR r.name LIKE ${add(x)} OR r.whatsapp LIKE ${add(x)} OR r.telegram LIKE ${add(x)} OR r.assigned_code LIKE ${add(x)})`);} for(const [key,col] of [['status','r.status'],['program','r.program'],['supervisor','r.supervisor'],['campaignId','r.campaign_id'],['groupType','r.group_type']]) if(filters[key]) where.push(`${col}=${add(filters[key])}`); if(filters.from)where.push(`date(r.created_at)>=date(${add(filters.from)})`); if(filters.to)where.push(`date(r.created_at)<=date(${add(filters.to)})`); const sql=`SELECT r.id,r.reference_code AS referenceCode,r.campaign_id AS campaignId,r.program,r.name,r.whatsapp,r.parent_whatsapp AS parentWhatsapp,r.telegram,r.supervisor,r.group_type AS groupType,r.payment_recipient AS paymentRecipient,r.transfer_from AS transferFrom,r.transfer_at AS transferAt,r.school,r.status,r.issue_reason AS issueReason,r.admin_note AS adminNote,r.assigned_code AS assignedCode,r.code_sent_at AS codeSentAt,r.reviewed_at AS reviewedAt,r.reviewed_by AS reviewedBy,r.created_at AS createdAt,r.updated_at AS updatedAt,c.name AS campaignName,c.month_label AS monthLabel FROM subscription_requests r LEFT JOIN subscription_campaigns c ON c.id=r.campaign_id ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY r.created_at DESC LIMIT ? OFFSET ?`; const rows=db.prepare(sql).all(...values,limit,(page-1)*limit); return rows.map(row=>({...row,documents:db.prepare('SELECT id,kind,original_name AS originalName,mime_type AS mimeType FROM subscription_documents WHERE request_id=?').all(row.id)})); }
+function listSubscriptionRequestsForAnalysis() { return db.prepare('SELECT r.id,r.reference_code AS referenceCode,r.campaign_id AS campaignId,r.program,r.name,r.whatsapp,r.parent_whatsapp AS parentWhatsapp,r.telegram,r.school,r.status,r.created_at AS createdAt,c.name AS campaignName,c.month_label AS monthLabel FROM subscription_requests r LEFT JOIN subscription_campaigns c ON c.id=r.campaign_id ORDER BY r.created_at ASC,r.id ASC').all(); }
+function listSubscriptionRenewalOverrides(currentCampaignId) { return db.prepare('SELECT request_id AS requestId,current_campaign_id AS currentCampaignId,status,score,updated_by AS updatedBy,updated_at AS updatedAt FROM subscription_renewal_overrides WHERE current_campaign_id=?').all(currentCampaignId).map(row=>({...row,score:Number(row.score)})); }
+function upsertSubscriptionRenewalOverride(requestId,currentCampaignId,status,score,updatedBy='') { const now=new Date().toISOString(); db.prepare('INSERT INTO subscription_renewal_overrides(request_id,current_campaign_id,status,score,updated_by,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(request_id,current_campaign_id) DO UPDATE SET status=excluded.status,score=excluded.score,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(requestId,currentCampaignId,status,score,updatedBy,now); return db.prepare('SELECT request_id AS requestId,current_campaign_id AS currentCampaignId,status,score,updated_by AS updatedBy,updated_at AS updatedAt FROM subscription_renewal_overrides WHERE request_id=? AND current_campaign_id=?').get(requestId,currentCampaignId); }
+function countSubscriptionRequests(filters={}) { const where=[],values=[]; const add=(v)=>{values.push(v);return '?';}; if(filters.search){const x=`%${filters.search}%`;where.push(`(r.reference_code LIKE ${add(x)} OR r.name LIKE ${add(x)} OR r.whatsapp LIKE ${add(x)} OR r.telegram LIKE ${add(x)} OR r.assigned_code LIKE ${add(x)})`);} for(const [key,col] of [['status','r.status'],['program','r.program'],['supervisor','r.supervisor'],['campaignId','r.campaign_id'],['groupType','r.group_type']]) if(filters[key]) where.push(`${col}=${add(filters[key])}`); if(filters.from)where.push(`date(r.created_at)>=date(${add(filters.from)})`); if(filters.to)where.push(`date(r.created_at)<=date(${add(filters.to)})`); return db.prepare(`SELECT COUNT(*) AS count FROM subscription_requests r ${where.length?'WHERE '+where.join(' AND '):''}`).get(...values).count; }
+function listSubscriptionRequestAmountRows(filters={}) { const where=[],values=[]; const add=(v)=>{values.push(v);return '?';}; if(filters.search){const x=`%${filters.search}%`;where.push(`(r.reference_code LIKE ${add(x)} OR r.name LIKE ${add(x)} OR r.whatsapp LIKE ${add(x)} OR r.telegram LIKE ${add(x)} OR r.assigned_code LIKE ${add(x)})`);} for(const [key,col] of [['status','r.status'],['program','r.program'],['supervisor','r.supervisor'],['campaignId','r.campaign_id'],['groupType','r.group_type']]) if(filters[key]) where.push(`${col}=${add(filters[key])}`); if(filters.from)where.push(`date(r.created_at)>=date(${add(filters.from)})`); if(filters.to)where.push(`date(r.created_at)<=date(${add(filters.to)})`); return db.prepare(`SELECT r.program,r.admin_note AS adminNote FROM subscription_requests r ${where.length?'WHERE '+where.join(' AND '):''}`).all(...values); }
+function findSubscriptionRequestByContact(field, value, excludeId = '') { if (!['whatsapp', 'telegram'].includes(field) || !value) return null; return db.prepare(`SELECT id,reference_code AS referenceCode,name FROM subscription_requests WHERE ${field}=? AND id<>? LIMIT 1`).get(value, excludeId) || null; }
+function updateSubscriptionRequest(id, changes) { const fields=[],values=[]; const map={program:'program',name:'name',whatsapp:'whatsapp',telegram:'telegram',supervisor:'supervisor',groupType:'group_type',paymentRecipient:'payment_recipient',transferFrom:'transfer_from',transferAt:'transfer_at',school:'school',status:'status',issueReason:'issue_reason',adminNote:'admin_note',reviewedAt:'reviewed_at',reviewedBy:'reviewed_by'}; for(const [key,col] of Object.entries(map)) if(changes[key]!==undefined){fields.push(`${col}=?`);values.push(changes[key]);} fields.push('updated_at=?');values.push(new Date().toISOString(),id); db.prepare(`UPDATE subscription_requests SET ${fields.join(',')} WHERE id=?`).run(...values); return getSubscriptionRequest(id); }
+function deleteSubscriptionRequest(id) { const remove = db.transaction(() => { db.prepare('DELETE FROM subscription_documents WHERE request_id=?').run(id); db.prepare("UPDATE subscription_code_inventory SET status='cancelled',request_id=NULL WHERE request_id=? AND status='used'").run(id); return db.prepare('DELETE FROM subscription_requests WHERE id=?').run(id).changes > 0; }); return remove(); }
+function issueSubscriptionCode(id, actor) { const fn=db.transaction(() => { const request=db.prepare('SELECT * FROM subscription_requests WHERE id=?').get(id); if(!request) {const e=new Error('SUBSCRIPTION_REQUEST_NOT_FOUND');e.code='SUBSCRIPTION_REQUEST_NOT_FOUND';throw e;} if(request.status==='sent' && request.assigned_code) return request; const code=db.prepare("SELECT id,code FROM subscription_code_inventory WHERE campaign_id=? AND program=? AND status='available' ORDER BY created_at,id LIMIT 1").get(request.campaign_id,request.program); if(!code){const e=new Error('SUBSCRIPTION_CODE_EMPTY');e.code='SUBSCRIPTION_CODE_EMPTY';throw e;} const now=new Date().toISOString(); db.prepare("UPDATE subscription_code_inventory SET status='used',request_id=?,used_at=? WHERE id=? AND status='available'").run(id,now,code.id); db.prepare("UPDATE subscription_requests SET status='sent',assigned_code_id=?,assigned_code=?,code_sent_at=?,reviewed_at=?,reviewed_by=?,updated_at=? WHERE id=?").run(code.id,code.code,now,now,actor||'',now,id); }); fn(); return getSubscriptionRequest(id); }
+function readSubscriptionDocument(id, kind) { return db.prepare('SELECT id,request_id AS requestId,kind,original_name AS originalName,mime_type AS mimeType,data FROM subscription_documents WHERE request_id=? AND kind=?').get(id,kind) || null; }
 
 function listFinanceAccounts() {
 	return db.prepare('SELECT id,name,opening_balance AS openingBalance,is_active AS isActive,created_at AS createdAt,updated_at AS updatedAt FROM finance_accounts ORDER BY created_at ASC').all().map(item => ({ ...item, openingBalance: Number(item.openingBalance), isActive: Boolean(item.isActive) }));
@@ -435,6 +625,20 @@ function voidFinanceTransaction(id, reason, actor) {
 	const result = financeTransactionRow(db.prepare('SELECT id,kind,account_id AS accountId,from_account_id AS fromAccountId,to_account_id AS toAccountId,amount,occurred_at AS occurredAt,category,description,status,source_type AS sourceType,source_id AS sourceId,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt,void_reason AS voidReason FROM finance_transactions WHERE id = ?').get(id));
 	createFinanceAuditLog({ entityType: 'finance_transaction', entityId: id, action: 'voided', beforeData: current, afterData: result, reason, actor, createdAt: now });
 	return result;
+}
+
+function voidFinanceExpensesByPeriod(accountId, from, to, reason, actor) {
+	return db.transaction(() => {
+		const rows = db.prepare(`SELECT id,kind,account_id AS accountId,from_account_id AS fromAccountId,to_account_id AS toAccountId,amount,occurred_at AS occurredAt,category,description,status,source_type AS sourceType,source_id AS sourceId,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt,void_reason AS voidReason FROM finance_transactions WHERE account_id = ? AND kind = 'expense' AND status = 'posted' AND occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at ASC, created_at ASC`).all(accountId, from, to).map(financeTransactionRow);
+		const now = new Date().toISOString();
+		const update = db.prepare('UPDATE finance_transactions SET status = ?, void_reason = ?, updated_at = ? WHERE id = ?');
+		for (const current of rows) {
+			update.run('voided', reason, now, current.id);
+			const result = financeTransactionRow(db.prepare('SELECT id,kind,account_id AS accountId,from_account_id AS fromAccountId,to_account_id AS toAccountId,amount,occurred_at AS occurredAt,category,description,status,source_type AS sourceType,source_id AS sourceId,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt,void_reason AS voidReason FROM finance_transactions WHERE id = ?').get(current.id));
+			createFinanceAuditLog({ entityType: 'finance_transaction', entityId: current.id, action: 'voided', beforeData: current, afterData: result, reason, actor, createdAt: now });
+		}
+		return { count: rows.length, total: rows.reduce((sum, row) => sum + Number(row.amount || 0), 0) };
+	})();
 }
 
 function financeLoanRow(row) {
@@ -562,4 +766,79 @@ function approveFinancePayroll({ month, payments, approvedBy, accountId }) {
 	})();
 }
 
-module.exports = { readStore, writeStore, savePage, updateEmployeeProfile, createEmployeeWithAccount, createLead, getLead, updateLead, createAuditLog, deleteLead, listCustomers, getCustomer, createCustomer, updateCustomer, deleteCustomer, findCustomerByPhone, readWheelState, writeWheelState, createWheelClaim, findWheelClaimByPhone, listWheelClaims, updateWheelClaim, deleteWheelClaim, countWheelClaims, createFreeCodeRequest, findFreeCodeRequestByPhone, listFreeCodeRequests, listFreeCodeRequestsPage, countFreeCodeRequests, writeAsset, readAsset, createAdminSession, getAdminSession, deleteAdminSession, deleteAdminSessionsForUsername, findAdminUser, listAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser, getMetadata, setMetadata, createFeedback, listFeedback, getFeedback, updateFeedback, updateFeedbackBatch, setMissingFeedbackBatch, listPublishedFeedback, listFinanceAccounts, listFinanceTransactions, createFinanceTransaction, updateFinanceTransaction, voidFinanceTransaction, listFinanceLoans, createFinanceLoan, repayFinanceLoan, cancelFinanceLoan, listFinancePayrollPayments, resetFinancePayrollPayment, createFinancePayrollPayment, listFinanceAuditLogs, getFinanceSummary, approveFinancePayroll, databaseFile };
+function recordAnalyticsHit({ session, pageView }) {
+	const now = new Date().toISOString();
+	const save = db.transaction(() => {
+		const existing = db.prepare('SELECT id FROM analytics_sessions WHERE id = ?').get(session.id);
+		if (existing) {
+			db.prepare(`UPDATE analytics_sessions SET last_seen = ?, ended_at = COALESCE(?, ended_at), ip_address = COALESCE(NULLIF(?, ''), ip_address), ip_hash = COALESCE(NULLIF(?, ''), ip_hash),
+				page_views = ?, duration_seconds = ?, country = COALESCE(NULLIF(?, ''), country), region = COALESCE(NULLIF(?, ''), region), city = COALESCE(NULLIF(?, ''), city), referrer = COALESCE(NULLIF(?, ''), referrer), acquisition_source = COALESCE(NULLIF(?, ''), acquisition_source),
+				acquisition_medium = COALESCE(NULLIF(?, ''), acquisition_medium), acquisition_campaign = COALESCE(NULLIF(?, ''), acquisition_campaign) WHERE id = ?`)
+				.run(session.lastSeen || now, session.endedAt || null, session.ipAddress || '', session.ipHash || '', Number(session.pageViews || 0), Number(session.durationSeconds || 0), session.country || '', session.region || '', session.city || '', session.referrer || '', session.acquisitionSource || '', session.acquisitionMedium || '', session.acquisitionCampaign || '', session.id);
+		} else {
+			db.prepare(`INSERT INTO analytics_sessions(id,visitor_id,first_seen,last_seen,started_at,ended_at,ip_address,ip_hash,country,region,city,device,browser,os,referrer,landing_path,acquisition_source,acquisition_medium,acquisition_campaign,user_agent,page_views,duration_seconds)
+				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(session.id, session.visitorId, session.firstSeen || now, session.lastSeen || now, session.startedAt || now, session.endedAt || null, session.ipAddress || '', session.ipHash || '', session.country || '', session.region || '', session.city || '', session.device || '', session.browser || '', session.os || '', session.referrer || '', session.landingPath || '', session.acquisitionSource || '', session.acquisitionMedium || '', session.acquisitionCampaign || '', session.userAgent || '', Number(session.pageViews || 0), Number(session.durationSeconds || 0));
+		}
+		if (pageView?.id) {
+			db.prepare(`INSERT INTO analytics_page_views(id,session_id,path,title,component,entered_at,exited_at,active_seconds,created_at) VALUES (?,?,?,?,?,?,?,?,?)
+				ON CONFLICT(id) DO UPDATE SET exited_at = COALESCE(excluded.exited_at, analytics_page_views.exited_at), active_seconds = MAX(analytics_page_views.active_seconds, excluded.active_seconds)`).run(pageView.id, session.id, pageView.path || '/', pageView.title || '', pageView.component || '', pageView.enteredAt || now, pageView.exitedAt || null, Number(pageView.activeSeconds || 0), pageView.createdAt || now);
+		}
+	});
+	save();
+}
+
+function closeStaleAnalyticsSessions() {
+	db.prepare(`UPDATE analytics_sessions SET ended_at = last_seen WHERE ended_at IS NULL AND datetime(last_seen) < datetime('now', '-5 minutes')`).run();
+}
+
+function getAnalyticsSummary({ from, to, device = '' }) {
+	closeStaleAnalyticsSessions();
+	const fromIso = `${from}T00:00:00.000Z`;
+	const toIso = `${to}T23:59:59.999Z`;
+	const sessionFilter = device ? ' AND device = ?' : '';
+	const sessionParams = device ? [fromIso, toIso, device] : [fromIso, toIso];
+	const sessions = db.prepare(`SELECT id,visitor_id AS visitorId,first_seen AS firstSeen,last_seen AS lastSeen,started_at AS startedAt,ended_at AS endedAt,ip_hash AS ipHash,country,region,city,device,browser,os,referrer,landing_path AS landingPath,acquisition_source AS acquisitionSource,acquisition_medium AS acquisitionMedium,acquisition_campaign AS acquisitionCampaign,user_agent AS userAgent,page_views AS pageViews,duration_seconds AS durationSeconds FROM analytics_sessions WHERE last_seen >= ? AND last_seen <= ?${sessionFilter} ORDER BY last_seen DESC`).all(...sessionParams);
+	const pageViews = db.prepare(`SELECT pv.id,pv.session_id AS sessionId,pv.path,pv.title,pv.component,pv.entered_at AS enteredAt,pv.exited_at AS exitedAt,pv.active_seconds AS activeSeconds,pv.created_at AS createdAt FROM analytics_page_views pv INNER JOIN analytics_sessions s ON s.id = pv.session_id WHERE pv.created_at >= ? AND pv.created_at <= ?${device ? ' AND s.device = ?' : ''} ORDER BY pv.created_at DESC`).all(...sessionParams);
+	const pageViewCountBySession = pageViews.reduce((map, row) => map.set(row.sessionId, (map.get(row.sessionId) || 0) + 1), new Map());
+	const count = (key, limit = 10) => Object.entries(sessions.reduce((acc, row) => { const value = row[key] || 'غير محدد'; acc[value] = (acc[value] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([label, value]) => ({ label, value }));
+	const daily = {};
+	for (const row of sessions) { const day = String(row.lastSeen).slice(0, 10); daily[day] = (daily[day] || 0) + 1; }
+	const topPages = {};
+	for (const row of pageViews) topPages[row.path] = (topPages[row.path] || 0) + 1;
+	const sessionById = new Map(sessions.map(row => [row.id, row]));
+	const performance = {};
+	for (const row of pageViews) {
+		const session = sessionById.get(row.sessionId); if (!performance[row.path]) performance[row.path] = { path: row.path, visitors: new Set(), sessions: new Set(), pageViews: 0, duration: 0 };
+		const item = performance[row.path]; item.pageViews += 1; item.duration += Number(row.activeSeconds || 0); item.sessions.add(row.sessionId); if (session?.visitorId || session?.ipHash) item.visitors.add(session.visitorId || session.ipHash);
+	}
+	for (const item of Object.values(performance)) { item.duration = Number(item.duration || 0); }
+	const groupedSessions = new Map();
+	for (const row of sessions) {
+		const key = [row.ipHash || '', row.device || '', row.browser || '', row.os || '', row.userAgent || ''].join('|');
+		let group = groupedSessions.get(key);
+		if (!group) { group = { ...row, pageViews: 0, durationSeconds: 0, sessionCount: 0, sessions: [] }; groupedSessions.set(key, group); }
+		const pageViewsForSession = pageViewCountBySession.get(row.id) || 0;
+		group.pageViews += pageViewsForSession; group.durationSeconds += Number(row.durationSeconds || 0); group.sessionCount += 1;
+		group.sessions.push({ id: row.id, startedAt: row.startedAt, lastSeen: row.lastSeen, landingPath: row.landingPath, pageViews: pageViewsForSession, durationSeconds: Number(row.durationSeconds || 0) });
+	}
+	return { sessions: sessions.length, visitors: new Set(sessions.map(row => row.visitorId || row.ipHash).filter(Boolean)).size, pageViews: pageViews.length,
+		averageSessionDuration: sessions.length ? Math.round(sessions.reduce((sum, row) => sum + Number(row.durationSeconds || 0), 0) / sessions.length) : 0,
+		pagesPerSession: sessions.length ? Number((pageViews.length / sessions.length).toFixed(2)) : 0,
+		trafficOverTime: Object.entries(daily).sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, value })),
+		devices: count('device'), countries: count('country'), regions: count('region', 1000), referrers: count('referrer'),
+		topPages: Object.entries(topPages).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([path, value]) => ({ path, value })), performance: Object.values(performance).sort((a, b) => b.pageViews - a.pageViews).slice(0, 20).map(item => ({ path: item.path, visitors: item.visitors.size, sessions: item.sessions.size, pageViews: item.pageViews, averageSessionDuration: item.sessions.size ? Math.round(item.duration / item.sessions.size) : 0, pagesPerSession: item.sessions.size ? Number((item.pageViews / item.sessions.size).toFixed(2)) : 0 })),
+		recentSessions: [...groupedSessions.values()], from, to };
+}
+
+getAnalyticsSummary.touchAdminActivity = touchAdminActivity;
+getAnalyticsSummary.closeStaleAnalyticsSessions = closeStaleAnalyticsSessions;
+getAnalyticsSummary.endAdminActivity = endAdminActivity;
+getAnalyticsSummary.endAdminActivitiesForUsername = endAdminActivitiesForUsername;
+getAnalyticsSummary.getAdminActivitySession = getAdminActivitySession;
+getAnalyticsSummary.closeStaleAdminActivitySessions = closeStaleAdminActivitySessions;
+getAnalyticsSummary.listAdminActivitySessions = listAdminActivitySessions;
+getAnalyticsSummary.recordAdminActivityEvent = recordAdminActivityEvent;
+getAnalyticsSummary.getAdminActivitySessionDetails = getAdminActivitySessionDetails;
+getAnalyticsSummary.getAnalyticsSessionDetails = getAnalyticsSessionDetails;
+
+module.exports = { readStore, writeStore, savePage, updateEmployeeProfile, createEmployeeWithAccount, createLead, getLead, updateLead, createAuditLog, deleteLead, listCustomers, getCustomer, createCustomer, updateCustomer, deleteCustomer, findCustomerByPhone, readWheelState, writeWheelState, createWheelClaim, findWheelClaimByPhone, listWheelClaims, updateWheelClaim, deleteWheelClaim, countWheelClaims, createFreeCodeRequest, findFreeCodeRequestByPhone, listFreeCodeRequests, listFreeCodeRequestsPage, countFreeCodeRequests, getFreeCodeCampaign, listFreeCodeCampaigns, getActiveFreeCodeCampaign, updateFreeCodeCampaign, importFreeCodeInventory, getFreeCodeInventory, getFreeCodeInventoryStats, listSubscriptionCampaigns, getActiveSubscriptionCampaign, createSubscriptionCampaign, updateSubscriptionCampaign, deleteSubscriptionCampaign, importSubscriptionCodes, getSubscriptionInventory, getSubscriptionInventoryStats, createSubscriptionRequest, getSubscriptionRequest, listSubscriptionRequestsPage, listSubscriptionRequestsForAnalysis, listSubscriptionRenewalOverrides, upsertSubscriptionRenewalOverride, countSubscriptionRequests, listSubscriptionRequestAmountRows, findSubscriptionRequestByContact, updateSubscriptionRequest, deleteSubscriptionRequest, issueSubscriptionCode, readSubscriptionDocument, writeAsset, readAsset, createAdminSession, getAdminSession, deleteAdminSessionsForUsername, findAdminUser, listAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser, getMetadata, setMetadata, createFeedback, listFeedback, getFeedback, updateFeedback, updateFeedbackBatch, setMissingFeedbackBatch, listPublishedFeedback, listFinanceAccounts, listFinanceTransactions, createFinanceTransaction, updateFinanceTransaction, voidFinanceTransaction, voidFinanceExpensesByPeriod, listFinanceLoans, createFinanceLoan, repayFinanceLoan, cancelFinanceLoan, listFinancePayrollPayments, resetFinancePayrollPayment, createFinancePayrollPayment, listFinanceAuditLogs, getFinanceSummary, approveFinancePayroll, recordAnalyticsHit, getAnalyticsSummary, databaseFile };

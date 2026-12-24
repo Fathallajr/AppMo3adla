@@ -2,7 +2,6 @@ import { monthlyContentDefaults } from './monthly-content.defaults';
 
 export type CmsPageKey =
 	| 'home'
-	| 'photos-2025'
 	| 'faq'
 	| 'contact'
 	| 'news-equation'
@@ -48,7 +47,6 @@ export const cmsPageOptions: CmsPageOption[] = [
 	{ key: 'launch-offer', route: '/', title: 'بوب‑أب الخصم', description: 'فتح وإغلاق العرض وتاريخ انتهاء الكاونتر ونصوص البوب‑أب', group: 'الإصدار الحالي' },
 	{ key: 'success-stories', route: '/success-stories', title: 'قصص النجاح', description: 'عنوان الصفحة ووصفها وقائمة قصص الطلاب', group: 'الإصدار الحالي' },
 	{ key: 'feedback', route: '/feedback', title: 'آراء الطلاب', description: 'نصوص صفحة جمع آراء الطلاب', group: 'الإصدار الحالي' },
-	{ key: 'photos-2025', route: '/photos-2025', title: 'صور الطلاب', description: 'ألبومات وصور الطلاب الناجحين', group: 'المحتوى' },
 	{ key: 'news-equation', route: '/news-equation', title: 'أخبار المعادلة', description: 'أخبار المعادلة والمواعيد والتنبيهات', group: 'المحتوى' },
 	{ key: 'engineers', route: '/engineers-ar', title: 'المهندسين والمدرسين', description: 'بيانات المدرسين والمواد والصور', group: 'المحتوى' },
 	{ key: 'schools', route: '/schools', title: 'المدارس والمعاهد', description: 'دليل المدارس والمعاهد والتصنيفات', group: 'المحتوى' },
@@ -59,11 +57,12 @@ export const cmsPageOptions: CmsPageOption[] = [
 	{ key: 'subscription-computers-en', route: '/subscription-computers-en', title: 'اشتراك حاسبات لغات — دفعة 2027', description: 'محتوى الشهر والفورم والدفع والجدول', group: 'الاشتراكات' },
 ];
 
-function createSubscriptionPageDefault(schedule: { group: string; src: string; alt: string; note: string }, formLink?: string): unknown {
+function createSubscriptionPageDefault(schedule: { group: string; src: string; alt: string; note: string }, formLink?: string, month?: string): unknown {
 	const page = JSON.parse(JSON.stringify(monthlyContentDefaults['subscription-ab-reviews'])) as any;
 	page.subscriptionDetails.scheduleImages = [schedule];
 	if (schedule.src.includes('computers')) page.subscriptionDetails.review.price = '600';
 	if (formLink) page.subscriptionDetails.googleForm.link = formLink;
+	if (month) page.subscriptionDetails.month = month;
 	return page;
 }
 
@@ -117,12 +116,6 @@ export const cmsPageDefaults: Record<CmsPageKey, unknown> = {
 			visible: true,
 			items: []
 		}
-	},
-	'photos-2025': {
-		visible: true,
-		title: 'صور طلاب 2025',
-		description: 'معرض نجاح طلاب المعادلة',
-		albums: []
 	},
 	faq: {
 		visible: true,
@@ -191,10 +184,10 @@ export const cmsPageDefaults: Record<CmsPageKey, unknown> = {
 	'subscription-ab-reviews': monthlyContentDefaults['subscription-ab-reviews'],
 	'subscription-computers': createSubscriptionPageDefault(computersArabicSchedule)
 	,
-	'subscription-engineering-ar': createSubscriptionPageDefault(engineeringArabicSchedule),
-	'subscription-engineering-en': createSubscriptionPageDefault(engineeringEnglishSchedule, 'https://forms.gle/WFv9urJ1QDu3eE5y9'),
-	'subscription-computers-ar': createSubscriptionPageDefault(computersArabicSchedule),
-	'subscription-computers-en': createSubscriptionPageDefault(computersEnglishSchedule, 'https://forms.gle/WFv9urJ1QDu3eE5y9'),
+	'subscription-engineering-ar': createSubscriptionPageDefault(engineeringArabicSchedule, undefined, 'شهر أكتوبر'),
+	'subscription-engineering-en': createSubscriptionPageDefault(engineeringEnglishSchedule, 'https://forms.gle/WFv9urJ1QDu3eE5y9', 'October'),
+	'subscription-computers-ar': createSubscriptionPageDefault(computersArabicSchedule, undefined, 'شهر أكتوبر'),
+	'subscription-computers-en': createSubscriptionPageDefault(computersEnglishSchedule, 'https://forms.gle/WFv9urJ1QDu3eE5y9', 'October'),
 	'batch-2027': {
 		visible: true,
 		wheelVisible: true,
@@ -202,7 +195,7 @@ export const cmsPageDefaults: Record<CmsPageKey, unknown> = {
 		title: 'كلية هندسة',
 		highlight: 'أقرب مما تتخيل',
 		features: ['شرح مبسط وخطة واضحة', 'متابعة مستمرة معاك', 'محتوى متحدث لدفعة 2027'],
-		programOptions: ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة إنجليزي', 'معادلة حاسبات إنجليزي'],
+		programOptions: ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'],
 		studentTypeOptions: ['المعاهد الفنية', 'مدارس الثانوية الصناعية نظام 3 سنوات', 'مدارس الثانوية الصناعية نظام 5 سنوات', 'مدارس تكنولوجيا تطبيقية نظام 3 سنوات', 'مدارس تكنولوجيا تطبيقية نظام 5 سنوات'],
 		sourceOptions: ['فيسبوك', 'إنستجرام', 'تيك توك', 'يوتيوب', 'ترشيح من صديق', 'أخرى'],
 		joinEyebrow: 'خليك أول واحد يعرف',

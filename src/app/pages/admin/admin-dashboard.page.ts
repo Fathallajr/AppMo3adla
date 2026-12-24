@@ -9,7 +9,7 @@ import { CmsPageKey, cmsPageDefaults, cmsPageOptions } from '../../core/cms-page
 import { displayProgramLabel } from '../../core/program-labels';
 import { AdminAuthService } from '../../core/services/admin-auth.service';
 import { MonthlyContentService } from '../../core/services/monthly-content.service';
-import { AdminApiService, AdminUser, Customer, DashboardSummary, Feedback, FreeCodeRequest, FreeCodeStatus, Lead, Program, WheelClaim } from '../../core/services/admin-api.service';
+import { AdminApiService, AdminUser, Customer, DashboardSummary, Feedback, FreeCodeCampaign, FreeCodeInventoryStat, FreeCodeRequest, FreeCodeStatus, Lead, Program, SubscriptionAmountSummary, SubscriptionCampaign, SubscriptionRequest, SubscriptionRenewalAnalysis, SubscriptionRenewalRow, WheelClaim } from '../../core/services/admin-api.service';
 import { SeoService } from '../../core/seo.service';
 import { ContactFormComponent } from './forms/contact-form.component';
 import { FaqFormComponent } from './forms/faq-form.component';
@@ -28,6 +28,7 @@ import { DEFAULT_SCHOOLS } from '../../core/schools.defaults';
 import { EmployeesFormComponent } from './forms/employees-form.component';
 import { FinanceFormComponent } from './forms/finance-form.component';
 import { StudioFinanceFormComponent } from './forms/studio-finance-form.component';
+import { SiteAnalysisPageComponent } from './site-analysis.page';
 
 interface PageOption {
 	key: CmsPageKey;
@@ -37,9 +38,21 @@ interface PageOption {
 	group: string;
 }
 
-type AdminDataView = 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'admins' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application';
+type AdminDataView = 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application';
 type PaginationItem = number | '…';
 interface FreeCodeCalendarDay { iso: string; label: number; inMonth: boolean; }
+interface SubscriptionRequestEditDraft {
+	program: string;
+	name: string;
+	whatsapp: string;
+	telegram: string;
+	supervisor: string;
+	groupType: string;
+	paymentRecipient: string;
+	transferFrom: string;
+	transferAt: string;
+	school: string;
+}
 
 @Component({
 	selector: 'app-admin-dashboard-page',
@@ -62,17 +75,22 @@ interface FreeCodeCalendarDay { iso: string; label: number; inMonth: boolean; }
 		ProgramLabelPipe,
 		EmployeesFormComponent,
 		FinanceFormComponent,
-		StudioFinanceFormComponent
+		StudioFinanceFormComponent,
+		SiteAnalysisPageComponent
 	],
 	templateUrl: './admin-dashboard.page.html',
 	styleUrls: ['./admin-dashboard.page.css']
 })
 export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	private feedbackRefreshTimer: ReturnType<typeof setInterval> | null = null;
+	private readonly sidebarStateStorageKey = 'admin-sidebar-state-v1';
 	sidebarOpen = false;
 	sidebarCollapsed = false;
 	financeMenuOpen = false;
-	activeView: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'admins' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms' = 'leads';
+	subscriptionMenuOpen = false;
+	engagementMenuOpen = false;
+	activeView: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'admins' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms' = 'leads';
+	private trackedAdminView = '';
 	dashboard: DashboardSummary | null = {
 		totalLeads: 0,
 		todayLeads: 0,
@@ -84,8 +102,9 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	};
 	leads: Lead[] = [];
 	customers: Customer[] = [];
-	customersPage = 1; customersPages = 1; customerPageNumbers: PaginationItem[] = [1]; customersTotal = 0; customerSearch = ''; customerStatus = ''; isLoadingCustomers = false; private customersLoaded = false;
-	readonly customerStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'not_interested', 'follow_up', 'closed'];
+	customersPage = 1; customersPages = 1; customerPageNumbers: PaginationItem[] = [1]; customersTotal = 0; customerSearch = ''; customerStatus = ''; isLoadingCustomers = false; customersLoaded = false;
+	readonly customerStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
+	readonly customerSlaHours = 24;
 	customerPendingDeletion: Customer | null = null; customerPendingView: Customer | null = null; customerPendingNote: Customer | null = null; customerPendingReadNote: Customer | null = null; customerPendingEdit: Customer | null = null; customerEditName = ''; customerEditPhone = ''; customerNoteDraft = ''; isSavingCustomerNote = false; isSavingCustomerEdit = false;
 	openCustomerActionMenuId: string | null = null;
 	get openCustomerAction(): Customer | null { return this.customers.find(customer => customer.id === this.openCustomerActionMenuId) || null; }
@@ -98,9 +117,100 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	freeCodeSearch = ''; freeCodeProgramFilter = ''; freeCodeDateFrom = ''; freeCodeDateTo = '';
 	freeCodeDateRangeOpen = false;
 	freeCodeCalendarMonth = new Date();
-	readonly freeCodePrograms = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة إنجليزي', 'معادلة حاسبات إنجليزي'];
+	readonly freeCodePrograms = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
 	freeCodeStatus: FreeCodeStatus = { enabled: true, open: true, endsAt: '', limit: 0, claimedCount: 0, remaining: null };
 	freeCodeSettingsDraft = { enabled: true, endsAt: '', limit: 0 };
+	freeCodeCampaigns: FreeCodeCampaign[] = [];
+	freeCodeCampaignFilter = '';
+	freeCodeCampaignDraft: { name: string; endsAt: string; limit: number; enabled: boolean; deliveryMethod: 'automatic' | 'whatsapp'; file: File | null } = { name: '', endsAt: '', limit: 0, enabled: true, deliveryMethod: 'whatsapp', file: null };
+	freeCodeUploadFile: File | null = null;
+	freeCodeUploadCampaignId = '';
+	freeCodeCampaignModalOpen = false;
+	freeCodeBranchFiles: Record<string, File | null> = {};
+	freeCodeBranchCounts: Record<string, number> = {};
+	freeCodeInventory: Array<{ id: string; program: string; code: string; expiresAt?: string; status: string; studentName?: string; whatsapp?: string; usedAt?: string; requestedAt?: string }> = [];
+	freeCodeInventoryStats: FreeCodeInventoryStat[] = [];
+	freeCodeInventoryCampaignId = '';
+	freeCodeDetailCampaign: FreeCodeCampaign | null = null;
+	freeCodeDetailInventory: Array<{ id: string; program: string; code: string; expiresAt?: string; status: string; studentName?: string; whatsapp?: string; usedAt?: string; requestedAt?: string }> = [];
+	freeCodeDetailStats: FreeCodeInventoryStat[] = [];
+	subscriptionRequests: SubscriptionRequest[] = [];
+	subscriptionCampaigns: SubscriptionCampaign[] = [];
+	subscriptionCampaignPage = 1;
+	subscriptionCampaignPageSize = 6;
+	subscriptionCampaign: SubscriptionCampaign | null = null;
+	subscriptionCampaignDetailId = '';
+	subscriptionCampaignUpdatingId = '';
+	subscriptionInventoryStats: Array<{ program: string; total: number; available: number; used: number; cancelled: number }> = [];
+	subscriptionInventoryAmountSummary: SubscriptionAmountSummary[] = [];
+	subscriptionInventory: Array<{ id: string; program: string; code: string; status: string; requestId?: string; referenceCode?: string; studentName?: string; studentWhatsapp?: string; parentWhatsapp?: string; studentTelegram?: string; supervisor?: string; groupType?: string; paymentRecipient?: string; transferFrom?: string; transferAt?: string; school?: string; adminNote?: string; requestCreatedAt?: string; requestUpdatedAt?: string; usedAt?: string; createdAt?: string }> = [];
+	subscriptionInventorySearch = '';
+	subscriptionInventoryStatus = '';
+	subscriptionInventoryProgram = '';
+	subscriptionInventoryGroupType = '';
+	subscriptionInventoryPage = 1;
+	subscriptionInventoryPageSize = 10;
+	subscriptionFiles: Record<string, File> = {};
+	subscriptionCodeCounts: Record<string, number> = {};
+	subscriptionFileValidation: Record<string, string> = {};
+	subscriptionCampaignDraft = { name: '', monthLabel: '' };
+	subscriptionCampaignModalOpen = false;
+	subscriptionCampaignModalSubmitted = false;
+	subscriptionSearch = ''; subscriptionStatus = ''; subscriptionProgram = ''; subscriptionSupervisor = ''; subscriptionCampaignFilter = ''; subscriptionGroupType = '';
+	subscriptionRenewalAnalysis: SubscriptionRenewalAnalysis | null = null; subscriptionRenewalPreviousCampaigns: string[] = []; subscriptionRenewalCurrentCampaign = ''; subscriptionRenewalProgram = ''; subscriptionRenewalStatusFilter: 'all' | 'not_renewed' | 'renewed_confirmed' | 'renewed_likely' = 'all'; selectedSubscriptionRenewalRow: SubscriptionRenewalRow | null = null; isSubscriptionRenewalStudentModalOpen = false; subscriptionRenewalEditStatus: SubscriptionRenewalRow['renewalStatus'] = 'not_renewed'; subscriptionRenewalEditScore = 0; isSavingSubscriptionRenewalOverride = false; isLoadingSubscriptionRenewalAnalysis = false; isSubscriptionRenewalCampaignDropdownOpen = false;
+	subscriptionRenewalPage = 1; readonly subscriptionRenewalPageSize = 20;
+	readonly subscriptionSupervisors = ['مهندسة حبيبة', 'مهندسة هدير', 'مهندسة ندى', 'مهندسة مي', 'مهندسة إيمان', 'مهندسة أشرقت', 'طالب جديد'];
+		get subscriptionSupervisorOptions(): string[] {
+			const isLanguages = this.subscriptionProgram === 'معادلة هندسة لغات' || this.subscriptionProgram === 'معادلة حاسبات لغات';
+			return isLanguages ? ['مهندسة هدير', 'طالب جديد'] : this.subscriptionSupervisors;
+		}
+		get subscriptionEditSupervisorOptions(): string[] {
+			const isLanguages = this.subscriptionEditDraft.program === 'معادلة هندسة لغات' || this.subscriptionEditDraft.program === 'معادلة حاسبات لغات';
+			return isLanguages ? ['مهندسة هدير', 'طالب جديد'] : this.subscriptionSupervisors;
+		}
+		get subscriptionGroupTypeOptions(): string[] {
+			const subscriptionPages = ['subscription-engineering-ar', 'subscription-engineering-en', 'subscription-computers-ar', 'subscription-computers-en'] as CmsPageKey[];
+			const configuredLabels = subscriptionPages.flatMap(pageKey => {
+				const page = cmsPageDefaults[pageKey] as any;
+				return Array.isArray(page?.subscriptionDetails?.pricingGroups)
+					? page.subscriptionDetails.pricingGroups.map((group: any) => String(group?.label || '').trim()).filter(Boolean)
+					: [];
+			});
+			const savedRequestLabels = [
+				...this.subscriptionKnownGroupTypes,
+				...this.subscriptionRequests.map(item => String(item.groupType || '').trim()).filter(Boolean)
+			];
+			const labels = [...configuredLabels, ...savedRequestLabels];
+			return Array.from(new Map(labels.map(label => [label.toLocaleLowerCase('en-US'), label])).values());
+		}
+		get subscriptionPaymentRecipientOptions(): string[] {
+			const subscriptionPages = ['subscription-engineering-ar', 'subscription-engineering-en', 'subscription-computers-ar', 'subscription-computers-en'] as CmsPageKey[];
+			const configuredNumbers = subscriptionPages.flatMap(pageKey => {
+				const page = cmsPageDefaults[pageKey] as any;
+				return Array.isArray(page?.subscriptionDetails?.vodafoneNumbers)
+					? page.subscriptionDetails.vodafoneNumbers.map((wallet: any) => String(wallet?.number || '').trim()).filter(Boolean)
+					: [];
+			});
+			const savedNumbers = this.subscriptionRequests.map(item => String(item.paymentRecipient || '').trim()).filter(Boolean);
+			return Array.from(new Map([...configuredNumbers, ...savedNumbers].map(value => [value, value])).values());
+		}
+	subscriptionPage = 1; subscriptionPages = 1; subscriptionPageNumbers: PaginationItem[] = [1]; subscriptionTotal = 0; isLoadingSubscriptionRequests = false; isSavingSubscription = false;
+	subscriptionKnownGroupTypes: string[] = [];
+	private subscriptionSearchTimer?: ReturnType<typeof setTimeout>;
+	subscriptionPendingIssue: SubscriptionRequest | null = null; subscriptionIssueDraft = ''; subscriptionPendingView: SubscriptionRequest | null = null; subscriptionPendingNote: SubscriptionRequest | null = null; subscriptionPendingDelete: SubscriptionRequest | null = null; subscriptionSchoolPopupText: string | null = null; subscriptionNoteDraft = ''; isSavingSubscriptionNote = false; private subscriptionNotePreviousOverflow = ''; subscriptionPendingEdit: SubscriptionRequest | null = null; subscriptionEditDraft: SubscriptionRequestEditDraft = { program: '', name: '', whatsapp: '', telegram: '', supervisor: '', groupType: '', paymentRecipient: '', transferFrom: '', transferAt: '', school: '' }; isSavingSubscriptionEdit = false; private subscriptionEditPreviousOverflow = ''; subscriptionIssueMessageSelections: string[] = [];
+	subscriptionEditValidationError = '';
+	subscriptionEditPhoneTouched: Record<'whatsapp' | 'telegram' | 'paymentRecipient' | 'transferFrom', boolean> = { whatsapp: false, telegram: false, paymentRecipient: false, transferFrom: false };
+	readonly subscriptionIssueMessageOptions = [
+		{ key: 'transfer', label: 'مشكلة رقم التحويل (اللي حول منه)', message: 'الرقم اللي حول منه مش ظاهر عندي في التحويلات\nاستأذنك ترجع للراجل اللي حولت منه عشان بيكون عنده كذا رقم للتحويل' },
+		{ key: 'identity', label: 'مشكلة صورة البطاقة غير واضحة أو خاطئة', message: 'هندسة استأذنك تبعت بطاقتك كاملة والصورة تكون واضحة\nأو لو رافع شهادة الميلاد\nفين بطاقتك؟' },
+		{ key: 'receipt', label: 'مشكلة سكرين الدفع', message: 'هندسة سكرين الدفع مش مرفوع\nاستأذنك تبعته عشان نكمل مراجعه البيانات' }
+	];
+	subscriptionDocumentPreviewUrls: Record<string, string> = {};
+	subscriptionDocumentModal: { item: SubscriptionRequest; kind: 'payment_receipt' | 'identity_card'; url: string; mimeType: string } | null = null;
+	subscriptionDocumentLoading = false;
+	private subscriptionDocumentPreviousOverflow = '';
+	private subscriptionViewPreviousOverflow = '';
+	isLoadingFreeCodeDetail = false;
 	isLoadingFreeCodeRequests = false;
 	isSavingFreeCodeSettings = false;
 	wheelPage = 1;
@@ -112,7 +222,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	feedbackPages = 1;
 	feedbackPageNumbers: PaginationItem[] = [1];
 	feedbackTotal = 0;
+	analyticsTotal: number | null = null;
+	schoolsTotal: number | null = null;
+	newsTotal: number | null = null;
+	private sidebarCountsLoaded = false;
 	readonly expandedFeedbackIds = new Set<string>();
+	readonly expandedSubscriptionSchoolIds = new Set<string>();
 	feedbackSearch = '';
 	feedbackStatus = '';
 	readonly feedbackStatuses: Feedback['status'][] = ['new', 'reviewed', 'published', 'archived'];
@@ -138,12 +253,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	isLoadingWheelClaims = false;
 	private overviewLoaded = false;
 	private overviewRequestId = 0;
-	private leadsLoaded = false;
+	leadsLoaded = false;
 	private programsLoaded = false;
 	private wheelClaimsLoaded = false;
 	private adminUsersLoaded = false;
 	get adminPageOptions(): PageOption[] { return cmsPageOptions.filter(page => !this.hiddenAdminPageKeys.has(page.key)); }
-	readonly adminFeatureOptions = [{ key: 'leads', title: 'الليدز' }, { key: 'customers', title: 'العملاء' }, { key: 'wheel', title: 'نتائج العجلة' }, { key: 'free-codes', title: 'طلبات الأكواد المجانية' }, { key: 'feedback', title: 'آراء الطلاب' }, { key: 'finance', title: 'الحسابات والمصروفات' }, { key: 'finance-payroll', title: 'كشف الرواتب' }, { key: 'finance-studio', title: 'حسابات الاستوديو' }, { key: 'finance-application', title: 'حسابات الأبلكيشن' }];
+	readonly adminFeatureOptions = [{ key: 'leads', title: 'الليدز' }, { key: 'customers', title: 'العملاء' }, { key: 'wheel', title: 'نتائج العجلة' }, { key: 'free-codes', title: 'طلبات الأكواد المجانية' }, { key: 'subscription-requests', title: 'طلبات الاشتراك' }, { key: 'subscription-codes', title: 'أكواد الاشتراك' }, { key: 'subscription-renewal-analysis', title: 'تحليل عدم التجديد' }, { key: 'feedback', title: 'آراء الطلاب' }, { key: 'analytics', title: 'تحليل الموقع' }, { key: 'finance', title: 'الحسابات والمصروفات' }, { key: 'finance-payroll', title: 'كشف الرواتب' }, { key: 'finance-studio', title: 'حسابات الاستوديو' }, { key: 'finance-application', title: 'حسابات الأبلكيشن' }];
 	wheelSearch = '';
 	wheelGift = '';
 	wheelProgram = '';
@@ -162,15 +277,19 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	leadDateTo = '';
 	readonly leadSourceOptions = ['', 'فيسبوك', 'إنستجرام', 'تيك توك', 'يوتيوب', 'ترشيح من صديق', 'أخرى'];
 	displayProgramLabel(value: string): string { return displayProgramLabel(value); }
-	readonly defaultLeadProgramOptions = ['', 'معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة إنجليزي', 'معادلة حاسبات إنجليزي'];
+	readonly defaultLeadProgramOptions = ['', 'معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
 	leadProgramOptions = [...this.defaultLeadProgramOptions];
 	leadsPage = 1;
 	copiedLeadWhatsapp = '';
+	copiedSubscriptionCode = '';
+	copiedSubscriptionTransferFrom = '';
+	copiedSubscriptionTelegram = '';
+	copiedSubscriptionParentWhatsapp = '';
 	leadsPages = 1;
 	leadPageNumbers: PaginationItem[] = [1];
 	leadsTotal = 0;
-	leadStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'not_interested', 'follow_up', 'closed'];
-	readonly leadStatusLabels: Record<string, string> = { new: 'جديد', batch_28: 'دفعة 28', contacted: 'تم التواصل', no_response: 'لم يرد', interested: 'مهتم', registered: 'مسجل', not_interested: 'غير مهتم', follow_up: 'متابعة', closed: 'مغلق', converted: 'تم التحويل' };
+	leadStatuses = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
+	readonly leadStatusLabels: Record<string, string> = { new: 'جديد', batch_28: 'دفعة 28', contacted: 'مكثف', no_response: 'لم يرد', interested: 'مهتم', registered: 'مسجل', free_code: 'كود مجاني', not_interested: 'غير مهتم', follow_up: 'متابعة', closed: 'مغلق', converted: 'تم التحويل' };
 	programDraft: Partial<Program> = { name: '', slug: '', category: '', language: 'ar', price: 0, enrollmentStatus: 'open', isActive: true };
 	editingProgramId: string | null = null;
 	private readonly hiddenAdminPageKeys = new Set<CmsPageKey>([
@@ -180,7 +299,6 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		'requirements',
 		'success-stories',
 		'feedback',
-		'photos-2025',
 		'engineers'
 	]);
 	pageOptions: PageOption[] = cmsPageOptions.filter(page => !this.hiddenAdminPageKeys.has(page.key));
@@ -204,6 +322,8 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	leadPendingView: Lead | null = null;
 	openLeadActionMenuId: string | null = null;
 	get openLeadAction(): Lead | null { return this.leads.find(lead => lead.id === this.openLeadActionMenuId) || null; }
+	openSubscriptionActionMenuId: string | null = null;
+	get openSubscriptionAction(): SubscriptionRequest | null { return this.subscriptionRequests.find(item => item.id === this.openSubscriptionActionMenuId) || null; }
 	leadNoteDraft = '';
 	isSavingLeadNote = false;
 	wheelPendingDeletion: WheelClaim | null = null;
@@ -219,17 +339,27 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	private leadsRequestId = 0;
 	private pageLoadRequestId = 0;
 	private authStateReady = false;
-	private routeStateReady = false;
+	routeStateReady = false;
 
 	constructor(
 		private contentService: MonthlyContentService,
 		private auth: AdminAuthService,
-		private adminApi: AdminApiService,
+		readonly adminApi: AdminApiService,
 		private router: Router,
 		private route: ActivatedRoute,
 		private seo: SeoService,
 		private changeDetector: ChangeDetectorRef
-	) {}
+	) {
+		// Set the first rendered view from the URL so navigating to a CMS page
+		// never paints the default "leads" view for a single frame.
+		const pageKey = this.route.snapshot.paramMap.get('pageKey');
+		if (pageKey && this.pageOptions.some(page => page.key === pageKey)) {
+			this.activeView = 'cms';
+			this.selectedPageKey = pageKey as CmsPageKey;
+			this.subscriptionMenuOpen = pageKey.startsWith('subscription-');
+			this.engagementMenuOpen = ['batch-2027', 'launch-offer'].includes(pageKey);
+		}
+	}
 
 	private refreshView(): void {
 		this.changeDetector.detectChanges();
@@ -258,11 +388,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	}
 
 	ngOnInit(): void {
+		this.restoreSidebarState();
 		this.adminUsername = this.auth.getUsername();
 		if (this.auth.isAuthenticated()) {
 			this.auth.loadCurrentUser().subscribe({
-				next: user => { this.adminUsername = user.username || this.adminUsername; this.authStateReady = true; this.syncRouteState(); },
-				error: () => { this.authStateReady = true; this.syncRouteState(); }
+				next: user => { this.adminUsername = user.username || this.adminUsername; if (this.adminUsername === 'localadmin') this.subscriptionMenuOpen = true; this.authStateReady = true; this.syncRouteState(); void this.loadSidebarCounts(); this.refreshView(); },
+				error: () => { this.authStateReady = true; this.syncRouteState(); void this.loadSidebarCounts(); this.refreshView(); }
 			});
 		} else {
 			this.authStateReady = true;
@@ -283,11 +414,50 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		});
 	}
 
+	private async loadSidebarCounts(): Promise<void> {
+		if (this.sidebarCountsLoaded || this.auth.getRole() !== 'admin') return;
+		this.sidebarCountsLoaded = true;
+		try {
+			if (this.auth.canAccessFeature('analytics')) {
+				const today = new Date().toISOString().slice(0, 10);
+				const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+				const analytics = await firstValueFrom(this.adminApi.getAnalyticsSummary(from, today));
+				this.analyticsTotal = Number(analytics.sessions || 0);
+			}
+			if (this.fullAdminAccount || this.canAccessPage('schools')) {
+				const schools = await firstValueFrom(this.contentService.loadPageState<any>('schools', { items: DEFAULT_SCHOOLS }, { emitFallback: true }));
+				this.schoolsTotal = Array.isArray(schools?.items) ? schools.items.length : 0;
+			}
+			if (this.fullAdminAccount || this.canAccessPage('news-equation')) {
+				const news = await firstValueFrom(this.contentService.loadPageState<any>('news-equation', cmsPageDefaults['news-equation'], { emitFallback: true }));
+				this.newsTotal = Array.isArray(news?.items) ? news.items.length : 0;
+			}
+			if (this.auth.canAccessFeature('wheel')) {
+				const wheel = await firstValueFrom(this.adminApi.listWheelClaims({ page: 1, limit: 1 }));
+				this.wheelTotal = wheel.pagination?.total ?? wheel.total ?? 0;
+			}
+			if (this.auth.canAccessFeature('free-codes')) {
+				const freeCodes = await firstValueFrom(this.adminApi.listFreeCodeRequests(1, 1));
+				this.freeCodeTotal = freeCodes.pagination?.total ?? freeCodes.total ?? 0;
+			}
+			if (this.auth.canAccessFeature('subscription-requests')) {
+				const subscriptions = await firstValueFrom(this.adminApi.listSubscriptionRequests({ page: 1, limit: 1 }));
+				this.subscriptionTotal = subscriptions.pagination?.total ?? subscriptions.total ?? 0;
+			}
+		} catch {
+			// Sidebar badges must never prevent the main admin view from loading.
+		} finally {
+			this.refreshView();
+		}
+	}
+
 	ngOnDestroy(): void {
+		this.persistSidebarState();
 		if (this.feedbackRefreshTimer) {
 			clearInterval(this.feedbackRefreshTimer);
 			this.feedbackRefreshTimer = null;
 		}
+		this.closeSubscriptionDocument(false);
 	}
 
 	private syncRouteState(): void {
@@ -313,40 +483,64 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 				if (this.activeView === 'overview') this.loadOverview();
 				if (this.activeView === 'leads') this.loadLeads();
 				if (this.activeView === 'customers') this.loadCustomers();
+				// Keep the sidebar badges useful on every admin view.
+				if (this.auth.canAccessFeature('leads') && this.activeView !== 'leads') this.loadLeads();
+				if (this.auth.canAccessFeature('customers') && this.activeView !== 'customers') this.loadCustomers();
 				if (this.activeView === 'feedback') this.loadFeedback();
 				if (this.activeView === 'programs') this.loadPrograms();
 				if (this.activeView === 'wheel') this.loadWheelClaims();
 				if (this.activeView === 'free-codes') this.loadFreeCodeRequests();
+				if (this.activeView === 'subscription-requests') this.loadSubscriptionRequests();
+				if (this.activeView === 'subscription-codes') this.loadSubscriptionCampaigns();
+				if (this.activeView === 'subscription-renewal-analysis') this.loadSubscriptionRenewalCampaigns();
 				if (this.activeView === 'admins') this.loadAdminUsers();
 				this.loadSiteMode();
 				} else if (canOpenCmsPage) {
 					this.activeView = 'cms';
 				} else if (this.auth.getRole() === 'employee') {
 					this.activeView = 'finance-payroll';
-				} else if (this.auth.isLeadsOnly() || this.auth.canAccessFeature('leads') || this.auth.canAccessFeature('customers') || this.auth.canAccessFeature('wheel') || this.auth.canAccessFeature('free-codes') || this.auth.canAccessFeature('feedback') || this.auth.canAccessFeature('finance') || this.auth.canAccessFeature('finance-payroll') || this.auth.canAccessFeature('finance-studio') || this.auth.canAccessFeature('finance-application')) {
+				} else if (this.auth.isLeadsOnly() || this.auth.canAccessFeature('leads') || this.auth.canAccessFeature('customers') || this.auth.canAccessFeature('wheel') || this.auth.canAccessFeature('free-codes') || this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes') || this.auth.canAccessFeature('subscription-renewal-analysis') || this.auth.canAccessFeature('feedback') || this.auth.canAccessFeature('analytics') || this.auth.canAccessFeature('finance') || this.auth.canAccessFeature('finance-payroll') || this.auth.canAccessFeature('finance-studio') || this.auth.canAccessFeature('finance-application')) {
 					const canLoadLeads = this.auth.canAccessFeature('leads');
 					const canLoadCustomers = this.auth.canAccessFeature('customers');
 					const canLoadWheel = this.auth.canAccessFeature('wheel');
 					const canLoadFreeCodes = this.auth.canAccessFeature('free-codes');
+					const canLoadSubscriptionRequests = this.auth.canAccessFeature('subscription-requests');
+					const canLoadSubscriptionCodes = this.auth.canAccessFeature('subscription-codes');
+					const canLoadSubscriptionRenewalAnalysis = this.auth.canAccessFeature('subscription-renewal-analysis');
 					const canLoadFeedback = this.auth.canAccessFeature('feedback');
 					const canLoadFinance = this.auth.canAccessFeature('finance');
 					const canLoadPayroll = this.auth.canAccessFeature('finance-payroll');
 					const canLoadStudio = this.auth.canAccessFeature('finance-studio');
 					const canLoadApplication = this.auth.canAccessFeature('finance-application');
-					const defaultView = canLoadLeads ? 'leads' : canLoadCustomers ? 'customers' : canLoadWheel ? 'wheel' : canLoadFreeCodes ? 'free-codes' : canLoadFinance ? 'finance' : canLoadPayroll ? 'finance-payroll' : canLoadStudio ? 'finance-studio' : canLoadApplication ? 'finance-application' : 'feedback';
+					const canLoadAnalytics = this.auth.canAccessFeature('analytics');
+					const defaultView = canLoadLeads ? 'leads' : canLoadCustomers ? 'customers' : canLoadWheel ? 'wheel' : canLoadFreeCodes ? 'free-codes' : canLoadSubscriptionRequests ? 'subscription-requests' : canLoadSubscriptionCodes ? 'subscription-codes' : canLoadSubscriptionRenewalAnalysis ? 'subscription-renewal-analysis' : canLoadFeedback ? 'feedback' : canLoadAnalytics ? 'analytics' : canLoadFinance ? 'finance' : canLoadPayroll ? 'finance-payroll' : canLoadStudio ? 'finance-studio' : canLoadApplication ? 'finance-application' : 'feedback';
 					this.activeView = requestedView || defaultView;
 					if (canLoadLeads) this.loadLeads();
 					if (canLoadCustomers) this.loadCustomers();
 					if (canLoadWheel) this.loadWheelClaims();
 					if (canLoadFreeCodes) this.loadFreeCodeRequests();
+					if (canLoadSubscriptionRequests) this.loadSubscriptionRequests();
+					if (canLoadSubscriptionCodes) this.loadSubscriptionCampaigns();
+					if (canLoadSubscriptionRenewalAnalysis) this.loadSubscriptionRenewalCampaigns();
 					if (canLoadFeedback) this.loadFeedback();
 				} else {
 					this.activeView = 'cms';
 				}
 			}
 		if (this.activeView === 'finance' || this.activeView === 'finance-payroll' || this.activeView === 'finance-studio' || this.activeView === 'finance-application' || (this.activeView === 'cms' && pageKey === 'employees')) this.financeMenuOpen = true;
-		if (!isCmsNavigation) this.loadPage(pageKey);
+		if (this.activeView === 'subscription-requests' || this.activeView === 'subscription-codes' || this.activeView === 'subscription-renewal-analysis') this.subscriptionMenuOpen = true;
+		if (!isCmsNavigation && this.activeView === 'cms') this.loadPage(pageKey);
+		this.trackAdminPage(pageKey);
 		this.routeStateReady = true;
+	}
+
+	private trackAdminPage(pageKey = ''): void {
+		const key = this.activeView === 'cms' ? `cms:${pageKey || this.selectedPageKey}` : this.activeView;
+		if (!key || key === this.trackedAdminView) return;
+		this.trackedAdminView = key;
+		const labels: Record<string, string> = { overview: 'الرئيسية', leads: 'الليدز', customers: 'العملاء', feedback: 'آراء الطلاب', programs: 'البرامج', wheel: 'العجلة', 'free-codes': 'الأكواد المجانية', 'subscription-requests': 'طلبات الاشتراك', 'subscription-codes': 'أكواد الاشتراك', 'subscription-renewal-analysis': 'تحليل عدم التجديد', admins: 'حسابات الأدمن', analytics: 'تحليل الموقع', finance: 'الحسابات والرواتب', 'finance-payroll': 'الرواتب', 'finance-studio': 'حسابات الاستوديو', 'finance-application': 'حسابات التطبيق' };
+		const label = this.activeView === 'cms' ? `صفحة ${pageKey || this.selectedPageKey}` : labels[this.activeView] || this.activeView;
+		void this.adminApi.recordAdminPageView(`/admin${this.activeView === 'cms' ? `/${pageKey || this.selectedPageKey}` : `?view=${this.activeView}`}`, label).subscribe({ error: () => undefined });
 	}
 
 	loadSiteMode(): void {
@@ -364,11 +558,15 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.isSavingSiteMode = true;
 		this.adminApi.setSiteMaintenance(nextValue).pipe(finalize(() => { this.isSavingSiteMode = false; this.refreshView(); })).subscribe({
 			next: value => { this.siteMaintenance = value.maintenance; this.statusMessage = value.maintenance ? 'تم قفل الموقع أمام الزوار.' : 'تم فتح الموقع أمام الزوار.'; },
-			error: err => this.handleApiError(err)
+			error: err => {
+				this.subscriptionEditValidationError = err?.error?.message || 'تعذر حفظ التعديلات.';
+				this.errorMessage = '';
+				this.refreshView();
+			}
 		});
 	}
 
-	setView(view: 'overview' | 'leads' | 'customers' | 'feedback' | 'programs' | 'wheel' | 'free-codes' | 'admins' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application' | 'cms'): void {
+	setView(view: AdminDataView | 'cms'): void {
 		this.closeActionMenus();
 		this.statusMessage = '';
 		this.errorMessage = '';
@@ -377,18 +575,24 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'customers' && !this.auth.canAccessFeature('customers')) return;
 		if (view === 'wheel' && !this.auth.canAccessFeature('wheel')) return;
 		if (view === 'free-codes' && !this.auth.canAccessFeature('free-codes')) return;
+		if (view === 'subscription-requests' && !this.auth.canAccessFeature('subscription-requests')) return;
+		if (view === 'subscription-codes' && !this.auth.canAccessFeature('subscription-codes')) return;
+		if (view === 'subscription-renewal-analysis' && !this.auth.canAccessFeature('subscription-renewal-analysis')) return;
 		if (view === 'feedback' && !this.auth.canAccessFeature('feedback')) return;
+		if (view === 'analytics' && !this.auth.canAccessFeature('analytics') && this.adminUsername !== 'localadmin') return;
 		if (view === 'finance' && !this.auth.canAccessFeature('finance')) return;
 		if (view === 'finance-payroll' && !this.auth.canAccessFeature('finance-payroll')) return;
 		if (view === 'finance-studio' && !this.auth.canAccessFeature('finance-studio')) return;
 		if (view === 'finance-application' && !this.auth.canAccessFeature('finance-application')) return;
 		if (view === 'finance' || view === 'finance-payroll' || view === 'finance-studio' || view === 'finance-application') this.financeMenuOpen = true;
-		if (view !== 'cms' && view !== 'leads' && view !== 'customers' && view !== 'wheel' && view !== 'free-codes' && view !== 'feedback' && view !== 'finance' && view !== 'finance-payroll' && view !== 'finance-studio' && view !== 'finance-application' && this.auth.getRole() !== 'admin') return;
+		if (view === 'wheel' || view === 'free-codes') this.engagementMenuOpen = true;
+		if (view === 'subscription-requests' || view === 'subscription-codes' || view === 'subscription-renewal-analysis') this.subscriptionMenuOpen = true;
+		if (view !== 'cms' && view !== 'leads' && view !== 'customers' && view !== 'wheel' && view !== 'free-codes' && view !== 'subscription-requests' && view !== 'subscription-codes' && view !== 'subscription-renewal-analysis' && view !== 'feedback' && view !== 'analytics' && view !== 'finance' && view !== 'finance-payroll' && view !== 'finance-studio' && view !== 'finance-application' && this.auth.getRole() !== 'admin') return;
 		if (this.activeView === view) {
-			this.sidebarOpen = false;
+			this.closeSidebar();
 			return;
 		}
-		this.sidebarOpen = false;
+		this.closeSidebar();
 		this.activeView = view;
 		this.statusMessage = '';
 		this.errorMessage = '';
@@ -404,21 +608,20 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (view === 'programs') this.loadPrograms();
 		if (view === 'wheel') this.loadWheelClaims();
 		if (view === 'free-codes') this.loadFreeCodeRequests();
+		if (view === 'subscription-requests') this.loadSubscriptionRequests();
+		if (view === 'subscription-codes') this.loadSubscriptionCampaigns();
+		if (view === 'subscription-renewal-analysis') this.loadSubscriptionRenewalCampaigns();
 		if (view === 'feedback') this.loadFeedback();
 		if (view === 'admins') this.loadAdminUsers();
 	}
-	toggleFinanceMenu(): void {
-		if (this.activeView !== 'finance') {
-			this.financeMenuOpen = true;
-			this.setView('finance');
-			return;
-		}
-		this.financeMenuOpen = !this.financeMenuOpen;
-	}
+	openSiteAnalysis(): void { this.setView('analytics'); }
+	toggleEngagementMenu(): void { this.engagementMenuOpen = !this.engagementMenuOpen; }
+	toggleSubscriptionMenu(): void { this.subscriptionMenuOpen = !this.subscriptionMenuOpen; }
+	toggleFinanceMenu(): void { this.financeMenuOpen = !this.financeMenuOpen; }
 	openEmployeesFromFinance(): void {
 		if (!this.canAccessPage('employees')) return;
 		this.financeMenuOpen = true;
-		this.sidebarOpen = false;
+		this.closeSidebar();
 		this.activeView = 'cms';
 		this.selectedPageKey = 'employees';
 		this.loadPage('employees');
@@ -428,7 +631,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	openEmployeeFromPayroll(employeeId: number): void {
 		if (!this.canAccessPage('employees') || !Number.isInteger(employeeId) || employeeId < 1) return;
 		this.financeMenuOpen = true;
-		this.sidebarOpen = false;
+		this.closeSidebar();
 		this.activeView = 'cms';
 		this.selectedPageKey = 'employees';
 		this.loadPage('employees');
@@ -505,11 +708,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.closeActionMenus();
 	}
 	private closeActionMenus(): void {
-		if (this.openLeadActionMenuId === null && this.openWheelActionMenuId === null && this.openAdminActionUser === null && this.openCustomerActionMenuId === null) return;
+		if (this.openLeadActionMenuId === null && this.openWheelActionMenuId === null && this.openAdminActionUser === null && this.openCustomerActionMenuId === null && this.openSubscriptionActionMenuId === null) return;
 		this.openLeadActionMenuId = null;
 		this.openWheelActionMenuId = null;
 		this.openAdminActionUser = null;
 		this.openCustomerActionMenuId = null;
+		this.openSubscriptionActionMenuId = null;
 		this.refreshView();
 	}
 	loadFeedback(force = false): void {
@@ -555,6 +759,10 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		else this.expandedFeedbackIds.add(id);
 	}
 	formatFeedbackStatus(status?: string): string { return this.feedbackStatusLabels[status || ''] || status || 'غير محدد'; }
+	subscriptionSchoolPreview(school: string): string { return (school || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).join(' '); }
+	isLongSubscriptionSchool(school: string): boolean { return (school || '').trim().split(/\s+/).filter(Boolean).length > 3; }
+	isSubscriptionSchoolExpanded(id: string): boolean { return this.expandedSubscriptionSchoolIds.has(id); }
+	toggleSubscriptionSchool(id: string): void { if (this.expandedSubscriptionSchoolIds.has(id)) this.expandedSubscriptionSchoolIds.delete(id); else this.expandedSubscriptionSchoolIds.add(id); }
 
 	loadOverview(force = false): void {
 		if ((this.isLoadingOverview && !force) || (this.overviewLoaded && !force)) return;
@@ -609,6 +817,16 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	changeCustomerPage(page: number): void { this.goToCustomerPage(page); }
 	goToCustomerPage(page: number | string): void { if (typeof page !== 'number') return; const nextPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.customersPages); if (nextPage === this.customersPage && this.customersLoaded) return; this.customersPage = nextPage; this.loadCustomers(true); }
 	formatCustomerStatus(status: string): string { return this.leadStatusLabels[status] || status || 'غير محدد'; }
+	get customerNewCount(): number { return this.customers.filter(customer => customer.status === 'new').length; }
+	get customerFollowUpCount(): number { return this.customers.filter(customer => customer.status === 'follow_up' || customer.status === 'no_response').length; }
+	get customerSlaLateCount(): number {
+		const cutoff = Date.now() - this.customerSlaHours * 60 * 60 * 1000;
+		return this.customers.filter(customer => {
+			if (customer.status !== 'new') return false;
+			const createdAt = Date.parse(customer.createdAt);
+			return Number.isFinite(createdAt) && createdAt < cutoff;
+		}).length;
+	}
 	openCustomerImportInstructions(): void { this.customerImportInstructionsOpen = true; this.refreshView(); }
 	closeCustomerImportInstructions(): void { this.customerImportInstructionsOpen = false; }
 	importCustomers(event: Event): void {
@@ -848,6 +1066,18 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 			this.errorMessage = 'تعذر نسخ الرقم، حاول مرة أخرى.';
 		}
 	}
+	openLeadWhatsapp(whatsapp: string): void {
+		const digits = String(whatsapp || '').replace(/\D/g, '');
+		if (!digits) return;
+		const international = digits.startsWith('20') ? digits : digits.startsWith('0') ? `20${digits.slice(1)}` : `20${digits}`;
+		window.open(`https://api.whatsapp.com/send?phone=${international}`, '_blank', 'noopener,noreferrer');
+	}
+	openLeadCall(phone: string): void {
+		const digits = String(phone || '').replace(/\D/g, '');
+		if (!digits) return;
+		const international = digits.startsWith('20') ? digits : digits.startsWith('0') ? `20${digits.slice(1)}` : `20${digits}`;
+		window.location.href = `tel:+${international}`;
+	}
 	loadPrograms(force = false): void { if (this.isLoadingPrograms || (this.programsLoaded && !force)) return; this.isLoadingPrograms = true; this.adminApi.listPrograms().pipe(timeout({ each: 15000 }), finalize(() => { this.isLoadingPrograms = false; this.refreshView(); })).subscribe({ next: result => { this.programs = result.data; this.programsLoaded = true; this.refreshView(); }, error: err => { this.handleApiError(err); this.refreshView(); } }); }
 	editProgram(program: Program): void { this.editingProgramId = program.id; this.programDraft = { ...program, features: [...(program.features || [])] }; }
 	newProgram(): void { this.editingProgramId = null; this.programDraft = { name: '', slug: '', category: '', language: 'ar', price: 0, enrollmentStatus: 'open', isActive: true }; }
@@ -872,11 +1102,11 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.isLoadingFreeCodeRequests = true;
 		this.freeCodePage = Math.max(page, 1);
 		this.adminApi.listFreeCodeRequests(this.freeCodePage, 20, this.getFreeCodeRequestFilters()).pipe(timeout({ each: 15000 }), finalize(() => { this.isLoadingFreeCodeRequests = false; this.refreshView(); })).subscribe({
-			next: result => { this.freeCodeRequests = result.data; this.freeCodeTotal = result.pagination?.total ?? result.total; this.freeCodePages = result.pagination?.pages || 1; this.freeCodePageNumbers = this.buildPaginationItems(this.freeCodePage, this.freeCodePages); this.freeCodeStatus = result.status; this.freeCodeSettingsDraft = { enabled: result.status.enabled, endsAt: result.status.endsAt ? result.status.endsAt.slice(0, 16) : '', limit: result.status.limit }; this.statusMessage = 'تم تحديث طلبات الأكواد المجانية.'; this.errorMessage = ''; this.refreshView(); },
+			next: result => { this.freeCodeRequests = result.data; this.freeCodeTotal = result.pagination?.total ?? result.total; this.freeCodePages = result.pagination?.pages || 1; this.freeCodePageNumbers = this.buildPaginationItems(this.freeCodePage, this.freeCodePages); this.freeCodeStatus = result.status; this.freeCodeCampaigns = result.status.campaigns || []; this.freeCodeSettingsDraft = { enabled: result.status.enabled, endsAt: result.status.endsAt ? result.status.endsAt.slice(0, 16) : '', limit: result.status.limit }; this.statusMessage = 'تم تحديث طلبات الأكواد المجانية.'; this.errorMessage = ''; this.refreshView(); },
 			error: err => { this.handleApiError(err); this.refreshView(); }
 		});
 	}
-	private getFreeCodeRequestFilters(): { search: string; program: string; from: string; to: string } { return { search: this.freeCodeSearch.trim(), program: this.freeCodeProgramFilter, from: this.freeCodeDateFrom, to: this.freeCodeDateTo }; }
+	private getFreeCodeRequestFilters(): { search: string; program: string; from: string; to: string; campaignId: string } { return { search: this.freeCodeSearch.trim(), program: this.freeCodeProgramFilter, from: this.freeCodeDateFrom, to: this.freeCodeDateTo, campaignId: this.freeCodeCampaignFilter }; }
 	get freeCodeDateRangeLabel(): string {
 		if (!this.freeCodeDateFrom && !this.freeCodeDateTo) return 'اختار فترة زمنية';
 		const format = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -912,6 +1142,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		if (value < this.freeCodeDateFrom) [this.freeCodeDateFrom, this.freeCodeDateTo] = [value, this.freeCodeDateFrom];
 		else this.freeCodeDateTo = value;
 		this.freeCodeDateRangeOpen = false;
+		this.searchFreeCodeRequests();
 	}
 	isFreeCodeDateSelected(value: string): boolean { return value === this.freeCodeDateFrom || value === this.freeCodeDateTo; }
 	isFreeCodeDateInRange(value: string): boolean { return Boolean(this.freeCodeDateFrom && this.freeCodeDateTo && value > this.freeCodeDateFrom && value < this.freeCodeDateTo); }
@@ -922,7 +1153,24 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.freeCodePage = 1;
 		this.loadFreeCodeRequests(true, 1);
 	}
-	clearFreeCodeFilters(): void { this.freeCodeSearch = ''; this.freeCodeProgramFilter = ''; this.clearFreeCodeDateRange(); this.searchFreeCodeRequests(); }
+	clearFreeCodeFilters(): void { this.freeCodeSearch = ''; this.freeCodeProgramFilter = ''; this.freeCodeCampaignFilter = ''; this.clearFreeCodeDateRange(); this.searchFreeCodeRequests(); }
+	selectFreeCodeCampaign(campaignId: string): void { this.freeCodeCampaignFilter = this.freeCodeCampaignFilter === campaignId ? '' : campaignId; this.freeCodePage = 1; this.loadFreeCodeRequests(true, 1); }
+	toggleFreeCodeInventory(campaignId: string): void { if (this.freeCodeInventoryCampaignId === campaignId) { this.freeCodeInventoryCampaignId = ''; this.freeCodeInventory = []; this.freeCodeInventoryStats = []; return; } this.freeCodeInventoryCampaignId = campaignId; this.adminApi.getFreeCodeInventory(campaignId).subscribe({ next: result => { this.freeCodeInventory = result.data; this.freeCodeInventoryStats = result.stats; }, error: err => this.handleApiError(err) }); }
+	openFreeCodeCampaignDetails(campaign: FreeCodeCampaign): void { this.freeCodeDetailCampaign = campaign; this.freeCodeDetailInventory = []; this.freeCodeDetailStats = []; this.isLoadingFreeCodeDetail = true; this.adminApi.getFreeCodeInventory(campaign.id).pipe(finalize(() => { this.isLoadingFreeCodeDetail = false; this.refreshView(); })).subscribe({ next: result => { this.freeCodeDetailCampaign = result.campaign; this.freeCodeDetailInventory = result.data; this.freeCodeDetailStats = result.stats; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	closeFreeCodeCampaignDetails(): void { this.freeCodeDetailCampaign = null; this.freeCodeDetailInventory = []; this.freeCodeDetailStats = []; }
+	toggleFreeCodeCampaign(campaign: FreeCodeCampaign, event: Event): void {
+		const enabled = Boolean((event.target as HTMLInputElement)?.checked);
+		if (!['active', 'closed'].includes(campaign.status)) return;
+		this.isSavingFreeCodeSettings = true;
+		this.adminApi.updateFreeCodeCampaign(campaign.id, { enabled, status: enabled ? 'active' : 'closed' }).pipe(finalize(() => { this.isSavingFreeCodeSettings = false; this.refreshView(); })).subscribe({ next: () => { this.statusMessage = enabled ? 'تم فتح الحملة والفورم.' : 'تم قفل الحملة والفورم.'; this.errorMessage = ''; this.loadFreeCodeRequests(true, 1); }, error: err => { this.handleApiError(err); this.loadFreeCodeRequests(true, 1); } });
+	}
+	toggleFreeCodeForm(): void {
+		const campaign = this.freeCodeStatus.campaign || this.freeCodeCampaigns.find(item => item.id === this.freeCodeCampaignFilter);
+		if (!campaign) { this.errorMessage = 'اختار حملة لفتح التسجيل.'; return; }
+		this.isSavingFreeCodeSettings = true;
+		const opening = !this.freeCodeStatus.open;
+		this.adminApi.updateFreeCodeCampaign(campaign.id, { enabled: opening, status: opening ? 'active' : 'closed' }).pipe(finalize(() => { this.isSavingFreeCodeSettings = false; this.refreshView(); })).subscribe({ next: () => { this.statusMessage = opening ? 'تم فتح فورم الأكواد للحملة.' : 'تم قفل فورم الأكواد، والسجلات محفوظة.'; this.errorMessage = ''; this.loadFreeCodeRequests(true, 1); }, error: err => this.handleApiError(err) });
+	}
 	goToFreeCodePage(page: number | string): void { if (typeof page !== 'number') return; const nextPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.freeCodePages); if (nextPage === this.freeCodePage && this.freeCodeRequests.length) return; this.loadFreeCodeRequests(true, nextPage); }
 	async exportFreeCodeRequests(): Promise<void> {
 		const pageSize = 100;
@@ -935,7 +1183,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		const rows = requests.map(request => ({
 			'الاسم': request.name,
 			'رقم الواتساب': request.whatsapp,
+			'الكود / التسليم': request.code || 'واتساب',
+			'طريقة التسليم': request.deliveryMethod === 'automatic' ? 'تلقائي' : 'واتساب',
 			'نوع المعادلة': request.program,
+			'الحملة': request.campaignName || 'الحملة القديمة',
+			'انتهاء الحملة': request.campaignEndsAt || '',
+			'حالة الحملة': request.campaignStatus || '',
 		}));
 		const workbook = new ExcelJS.Workbook();
 		const sheet = workbook.addWorksheet('طلبات الأكواد');
@@ -943,7 +1196,12 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		sheet.columns = [
 			{ header: 'الاسم', key: 'الاسم', width: 30 },
 			{ header: 'رقم الواتساب', key: 'رقم الواتساب', width: 20 },
+			{ header: 'الكود / التسليم', key: 'الكود / التسليم', width: 24 },
+			{ header: 'طريقة التسليم', key: 'طريقة التسليم', width: 18 },
 			{ header: 'نوع المعادلة', key: 'نوع المعادلة', width: 28 },
+			{ header: 'الحملة', key: 'الحملة', width: 28 },
+			{ header: 'انتهاء الحملة', key: 'انتهاء الحملة', width: 20 },
+			{ header: 'حالة الحملة', key: 'حالة الحملة', width: 18 },
 		];
 		sheet.addRows(rows);
 		sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -964,6 +1222,34 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		const endsAt = this.freeCodeSettingsDraft.endsAt ? new Date(this.freeCodeSettingsDraft.endsAt).toISOString() : '';
 		this.adminApi.updateFreeCodeSettings({ enabled: this.freeCodeSettingsDraft.enabled, endsAt, limit: Number(this.freeCodeSettingsDraft.limit) || 0 }).pipe(finalize(() => { this.isSavingFreeCodeSettings = false; this.refreshView(); })).subscribe({ next: status => { this.freeCodeStatus = status; this.freeCodeSettingsDraft = { enabled: status.enabled, endsAt: status.endsAt ? status.endsAt.slice(0, 16) : '', limit: status.limit }; this.statusMessage = 'تم حفظ إعدادات الأكواد المجانية.'; this.errorMessage = ''; }, error: err => this.handleApiError(err) });
 	}
+	openFreeCodeCampaignModal(): void { this.errorMessage = ''; this.freeCodeCampaignModalOpen = true; }
+	closeFreeCodeCampaignModal(): void { if (!this.isSavingFreeCodeSettings) this.freeCodeCampaignModalOpen = false; }
+	onFreeCodeBranchFileSelected(program: string, event: Event): void { const input = event.target as HTMLInputElement; this.freeCodeBranchFiles[program] = input.files?.[0] || null; }
+	async createFreeCodeCampaign(): Promise<void> {
+		const draft = this.freeCodeCampaignDraft;
+		if (!draft.endsAt) { this.errorMessage = 'اختار تاريخ انتهاء الحملة أولًا.'; return; }
+		if (!draft.name.trim()) { this.errorMessage = draft.deliveryMethod === 'automatic' ? 'اكتب اسم الحملة أولًا، ثم أدخل عدد الأكواد وارفع ملف Excel لكل نوع معادلة.' : 'اكتب اسم الحملة.'; return; }
+		if (draft.deliveryMethod === 'whatsapp' && !Number(draft.limit)) { this.errorMessage = 'اكتب عدد الطلبات.'; return; }
+		if (draft.deliveryMethod === 'automatic') {
+			for (const program of this.freeCodePrograms) {
+				const file = this.freeCodeBranchFiles[program];
+				if (!file) continue;
+				try {
+					const workbook = new ExcelJS.Workbook();
+					await workbook.xlsx.load(await file.arrayBuffer());
+					const sheet = workbook.worksheets[0];
+					const actualCount = sheet ? sheet.rowCount - 2 : 0;
+					const expectedCount = Number(this.freeCodeBranchCounts[program]) || 0;
+					if (actualCount !== expectedCount) { this.errorMessage = `عدد الأكواد في ملف ${program} (${actualCount}) لا يساوي العدد المدخل (${expectedCount}). عدّل العدد أو الملف قبل إنشاء الحملة.`; return; }
+				} catch { this.errorMessage = `تعذر قراءة ملف أكواد ${program}.`; return; }
+			}
+			const missing = this.freeCodePrograms.find(program => !this.freeCodeBranchFiles[program] || Number(this.freeCodeBranchCounts[program]) < 1);
+			if (missing) { this.errorMessage = `أضف عدد الأكواد وارفع ملف فرع: ${missing}`; return; }
+		}
+		this.isSavingFreeCodeSettings = true;
+		const endsAt = draft.endsAt ? new Date(draft.endsAt).toISOString() : '';
+		this.adminApi.createFreeCodeCampaign({ name: draft.name.trim(), endsAt, limit: Number(draft.limit) || 0, enabled: draft.deliveryMethod === 'whatsapp', deliveryMethod: draft.deliveryMethod }).pipe(finalize(() => { this.isSavingFreeCodeSettings = false; this.refreshView(); })).subscribe({ next: campaign => { const files = { ...this.freeCodeBranchFiles }; const counts = { ...this.freeCodeBranchCounts }; this.freeCodeCampaignDraft = { name: '', endsAt: '', limit: 0, enabled: true, deliveryMethod: 'whatsapp', file: null }; this.freeCodeBranchFiles = {}; this.freeCodeBranchCounts = {}; this.freeCodeCampaignModalOpen = false; this.statusMessage = 'تم إنشاء الحملة.'; this.errorMessage = ''; if (draft.deliveryMethod === 'automatic') { this.isSavingFreeCodeSettings = true; this.adminApi.uploadFreeCodeInventories(campaign.id, files, counts).pipe(finalize(() => { this.isSavingFreeCodeSettings = false; this.refreshView(); })).subscribe({ next: result => { this.statusMessage = `تم رفع ${result.imported} كود للحملة. المكرر: ${result.duplicates}.`; this.loadFreeCodeRequests(true, 1); }, error: err => this.handleApiError(err) }); } else this.loadFreeCodeRequests(true, 1); }, error: err => this.handleApiError(err) });
+	}
 	toggleLeadsFilters(): void { this.leadsFiltersOpen = !this.leadsFiltersOpen; }
 	exportWheelClaims(): void {
 		if (this.wheelDateFrom && this.wheelDateTo && this.wheelDateFrom > this.wheelDateTo) { this.errorMessage = 'تاريخ البداية يجب أن يكون قبل تاريخ النهاية.'; return; }
@@ -980,7 +1266,9 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	}
 
 	selectPage(pageKey: CmsPageKey): void {
-		this.sidebarOpen = false;
+		this.closeSidebar();
+		if (pageKey.startsWith('subscription-')) this.subscriptionMenuOpen = true;
+		if (pageKey === 'batch-2027' || pageKey === 'launch-offer') this.engagementMenuOpen = true;
 		const currentRoutePageKey = this.route.snapshot.paramMap.get('pageKey');
 		const currentQueryView = this.route.snapshot.queryParamMap.get('view');
 		// Keep the URL in sync even when the selected page is already the
@@ -1002,7 +1290,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		const permission = this.auth.getPermissions().find(item => /^employee:\d+$/.test(String(item || '')));
 		if (!permission) return;
 		const employeeId = permission.slice('employee:'.length);
-		this.sidebarOpen = false;
+		this.closeSidebar();
 		this.activeView = 'cms';
 		this.selectedPageKey = 'employees';
 		this.loadPage('employees');
@@ -1012,6 +1300,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 
 	toggleSidebar(): void {
 		this.sidebarOpen = !this.sidebarOpen;
+		this.persistSidebarState();
 	}
 	toggleSidebarControl(): void {
 		if (window.innerWidth <= 1100) {
@@ -1020,7 +1309,26 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		}
 		this.toggleDesktopSidebar();
 	}
-	toggleDesktopSidebar(): void { this.sidebarCollapsed = !this.sidebarCollapsed; this.refreshView(); }
+	toggleDesktopSidebar(): void { this.sidebarCollapsed = !this.sidebarCollapsed; this.persistSidebarState(); this.refreshView(); }
+	closeSidebar(): void { this.sidebarOpen = false; this.persistSidebarState(); }
+	private restoreSidebarState(): void {
+		if (typeof window === 'undefined') return;
+		try {
+			const saved = JSON.parse(window.localStorage.getItem(this.sidebarStateStorageKey) || 'null');
+			if (typeof saved?.sidebarOpen === 'boolean') this.sidebarOpen = saved.sidebarOpen;
+			if (typeof saved?.sidebarCollapsed === 'boolean') this.sidebarCollapsed = saved.sidebarCollapsed;
+		} catch {
+			// Ignore malformed local state and use the safe closed defaults.
+		}
+	}
+	private persistSidebarState(): void {
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.setItem(this.sidebarStateStorageKey, JSON.stringify({ sidebarOpen: this.sidebarOpen, sidebarCollapsed: this.sidebarCollapsed }));
+		} catch {
+			// Storage can be unavailable in private browsing; the UI still works.
+		}
+	}
 
 	loadPage(pageKey: CmsPageKey): void {
 		const requestId = ++this.pageLoadRequestId;
@@ -1044,8 +1352,8 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 					this.currentContent = content;
 					this.refreshView();
 			},
-			error: () => {
-				this.errorMessage = 'لا يوجد محتوى محفوظ لهذه الصفحة أو تعذر تحميله من السيرفر.';
+			error: (error: { status?: number }) => {
+				this.errorMessage = error.status === 401 ? 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لعرض البيانات.' : 'تعذر تحميل بيانات الصفحة. أعد المحاولة بعد التأكد من اتصال السيرفر.';
 				this.refreshView();
 			}
 		});
@@ -1135,20 +1443,365 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	get selectedPageRoute(): string {
 		return this.pageOptions.find(page => page.key === this.selectedPageKey)?.route || '';
 	}
+	get studentTransferMaxForAdmin(): string { const now = new Date(); const pad = (value: number) => String(value).padStart(2, '0'); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`; }
+	loadSubscriptionRequests(force = false): void { if (this.isLoadingSubscriptionRequests && !force) return; this.isLoadingSubscriptionRequests = true; this.adminApi.listSubscriptionRequests({ page: this.subscriptionPage, limit: 20, search: this.subscriptionSearch, status: this.subscriptionStatus, program: this.subscriptionProgram, supervisor: this.subscriptionSupervisor, campaignId: this.subscriptionCampaignFilter, groupType: this.subscriptionGroupType }).pipe(finalize(() => { this.isLoadingSubscriptionRequests = false; this.refreshView(); })).subscribe({ next: result => { const incomingGroupTypes = result.data.map(item => String(item.groupType || '').trim()).filter(Boolean); this.subscriptionKnownGroupTypes = Array.from(new Map([...this.subscriptionKnownGroupTypes, ...incomingGroupTypes].map(value => [value.toLocaleLowerCase('en-US'), value])).values()); this.subscriptionRequests = result.data; this.subscriptionTotal = result.total; this.subscriptionPages = result.pagination.pages || 1; this.subscriptionPageNumbers = this.buildPaginationItems(this.subscriptionPage, this.subscriptionPages); this.subscriptionCampaigns = result.campaigns || []; this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	exportSubscriptionRequests(): void { this.adminApi.exportSubscriptionRequests({ search: this.subscriptionSearch, status: this.subscriptionStatus, program: this.subscriptionProgram, supervisor: this.subscriptionSupervisor, campaignId: this.subscriptionCampaignFilter, groupType: this.subscriptionGroupType }).subscribe({ next: blob => { if (!blob || blob.size === 0) { this.errorMessage = 'لم يتم إنشاء ملف Excel.'; return; } const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `subscription-requests-${this.subscriptionCampaignFilter || 'all'}.xlsx`; anchor.style.display = 'none'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); this.statusMessage = 'تم تصدير كل الطلبات والصور داخل ملف Excel.'; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	searchSubscriptionRequests(): void { this.subscriptionPage = 1; this.loadSubscriptionRequests(true); }
+	goToSubscriptionPage(page: number | string): void { if (typeof page !== 'number') return; const nextPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.subscriptionPages); if (nextPage === this.subscriptionPage && this.subscriptionRequests.length) return; this.subscriptionPage = nextPage; this.loadSubscriptionRequests(true); }
+	scheduleSubscriptionSearch(): void { if (this.subscriptionSearchTimer) clearTimeout(this.subscriptionSearchTimer); this.subscriptionSearchTimer = setTimeout(() => { this.subscriptionSearchTimer = undefined; this.searchSubscriptionRequests(); }, 250); }
+	resetSubscriptionFilters(): void { if (this.subscriptionSearchTimer) clearTimeout(this.subscriptionSearchTimer); this.subscriptionSearchTimer = undefined; this.subscriptionSearch = ''; this.subscriptionStatus = ''; this.subscriptionProgram = ''; this.subscriptionSupervisor = ''; this.subscriptionCampaignFilter = ''; this.subscriptionGroupType = ''; this.searchSubscriptionRequests(); }
+	onSubscriptionProgramChange(): void { if (this.subscriptionSupervisor && !this.subscriptionSupervisorOptions.includes(this.subscriptionSupervisor)) this.subscriptionSupervisor = ''; this.searchSubscriptionRequests(); }
+	setSubscriptionView(view: 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis'): void { this.closeActionMenus(); this.activeView = view; this.closeSidebar(); void this.router.navigate(['/admin'], { queryParams: { view }, replaceUrl: true }); if (view === 'subscription-requests') this.loadSubscriptionRequests(); else if (view === 'subscription-codes') this.loadSubscriptionCampaigns(); else this.loadSubscriptionRenewalCampaigns(); }
+	loadSubscriptionCampaigns(): void { this.subscriptionCampaignDetailId = this.route.snapshot.queryParamMap.get('campaignId') || ''; this.adminApi.listSubscriptionCampaigns().subscribe({ next: result => { this.subscriptionCampaigns = result.data; this.subscriptionCampaignPage = Math.min(this.subscriptionCampaignPage, this.subscriptionCampaignPages); this.subscriptionCampaign = (this.subscriptionCampaignDetailId ? result.data.find(item => item.id === this.subscriptionCampaignDetailId) : null) || result.data.find(item => item.enabled && item.status === 'active') || result.data[0] || null; if (this.subscriptionCampaign) this.loadSubscriptionInventory(this.subscriptionCampaign.id); this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	loadSubscriptionRenewalCampaigns(): void { this.isLoadingSubscriptionRenewalAnalysis = true; this.adminApi.listSubscriptionCampaigns().pipe(finalize(() => { this.isLoadingSubscriptionRenewalAnalysis = false; this.refreshView(); })).subscribe({ next: result => { this.subscriptionCampaigns = result.data; const ordered = [...result.data].sort((a,b) => String(a.createdAt).localeCompare(String(b.createdAt))); this.subscriptionRenewalPreviousCampaigns = this.subscriptionRenewalPreviousCampaigns.length ? this.subscriptionRenewalPreviousCampaigns.slice(0, 1) : ordered.slice(0, -1).at(-1)?.id ? [ordered.slice(0, -1).at(-1)!.id] : []; this.subscriptionRenewalCurrentCampaign = this.subscriptionRenewalCurrentCampaign || ordered.at(-1)?.id || ''; if (this.subscriptionRenewalPreviousCampaigns.length && this.subscriptionRenewalCurrentCampaign && !this.subscriptionRenewalPreviousCampaigns.includes(this.subscriptionRenewalCurrentCampaign)) this.loadSubscriptionRenewalAnalysis(); }, error: err => this.handleApiError(err) }); }
+	setSubscriptionRenewalPreviousCampaign(campaignId: string): void { this.subscriptionRenewalPreviousCampaigns = campaignId ? [campaignId] : []; }
+	toggleSubscriptionRenewalPreviousCampaign(campaignId: string): void { this.subscriptionRenewalPreviousCampaigns = this.subscriptionRenewalPreviousCampaigns.includes(campaignId) ? this.subscriptionRenewalPreviousCampaigns.filter(id => id !== campaignId) : [...this.subscriptionRenewalPreviousCampaigns, campaignId]; }
+	isSubscriptionRenewalPreviousSelected(campaignId: string): boolean { return this.subscriptionRenewalPreviousCampaigns.includes(campaignId); }
+	toggleSubscriptionRenewalCampaignDropdown(): void { this.isSubscriptionRenewalCampaignDropdownOpen = !this.isSubscriptionRenewalCampaignDropdownOpen; }
+	clearSubscriptionRenewalPreviousCampaigns(): void { this.subscriptionRenewalPreviousCampaigns = []; }
+	subscriptionRenewalPreviousCampaignLabel(): string { const count = this.subscriptionRenewalPreviousCampaigns.filter(id => id !== this.subscriptionRenewalCurrentCampaign).length; return count ? `تم اختيار ${count} حملة سابقة` : 'اختار حملة أو أكثر'; }
+	loadSubscriptionRenewalAnalysis(): void { const previousIds = this.subscriptionRenewalPreviousCampaigns.filter(id => id !== this.subscriptionRenewalCurrentCampaign); this.subscriptionRenewalPreviousCampaigns = previousIds; if (!previousIds.length || !this.subscriptionRenewalCurrentCampaign) { this.errorMessage = 'اختار حملة جديدة وحملة أو أكثر سابقة مختلفة عنها.'; return; } this.isLoadingSubscriptionRenewalAnalysis = true; this.adminApi.getSubscriptionRenewalAnalysis(previousIds, this.subscriptionRenewalCurrentCampaign, this.subscriptionRenewalProgram).pipe(finalize(() => { this.isLoadingSubscriptionRenewalAnalysis = false; this.refreshView(); })).subscribe({ next: result => { this.subscriptionRenewalAnalysis = result; this.subscriptionRenewalPage = 1; this.selectedSubscriptionRenewalRow = null; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	get visibleSubscriptionRenewalRows(): SubscriptionRenewalRow[] { const rows = this.subscriptionRenewalAnalysis?.data || []; return this.subscriptionRenewalStatusFilter === 'all' ? rows : rows.filter(row => row.renewalStatus === this.subscriptionRenewalStatusFilter); }
+	get subscriptionRenewalPages(): number { return Math.max(Math.ceil(this.visibleSubscriptionRenewalRows.length / this.subscriptionRenewalPageSize), 1); }
+	get subscriptionRenewalPageNumbers(): PaginationItem[] { return this.buildPaginationItems(this.subscriptionRenewalPage, this.subscriptionRenewalPages); }
+	get pagedSubscriptionRenewalRows(): SubscriptionRenewalRow[] { const page = Math.min(this.subscriptionRenewalPage, this.subscriptionRenewalPages); const start = (page - 1) * this.subscriptionRenewalPageSize; return this.visibleSubscriptionRenewalRows.slice(start, start + this.subscriptionRenewalPageSize); }
+	get subscriptionRenewalPageEnd(): number { return Math.min(this.subscriptionRenewalPage * this.subscriptionRenewalPageSize, this.visibleSubscriptionRenewalRows.length); }
+	resetSubscriptionRenewalPage(): void { this.subscriptionRenewalPage = 1; }
+	setSubscriptionRenewalPage(page: number | string): void { if (typeof page !== 'number') return; this.subscriptionRenewalPage = Math.min(Math.max(Math.trunc(page) || 1, 1), this.subscriptionRenewalPages); }
+	selectSubscriptionRenewalRow(row: SubscriptionRenewalRow): void { this.selectedSubscriptionRenewalRow = row; this.isSubscriptionRenewalStudentModalOpen = true; this.subscriptionRenewalEditStatus = row.renewalStatus; this.subscriptionRenewalEditScore = Math.round(row.matchScore * 100); }
+	openSubscriptionRenewalOverride(row: SubscriptionRenewalRow): void { this.selectedSubscriptionRenewalRow = row; this.isSubscriptionRenewalStudentModalOpen = false; this.subscriptionRenewalEditStatus = row.renewalStatus; this.subscriptionRenewalEditScore = Math.round(row.matchScore * 100); }
+	closeSubscriptionRenewalStudent(): void { this.selectedSubscriptionRenewalRow = null; this.isSubscriptionRenewalStudentModalOpen = false; }
+	saveSubscriptionRenewalOverride(): void { const row = this.selectedSubscriptionRenewalRow; if (!row || !this.subscriptionRenewalCurrentCampaign || this.isSavingSubscriptionRenewalOverride) return; const score = Math.min(100, Math.max(0, Number(this.subscriptionRenewalEditScore) || 0)) / 100; this.isSavingSubscriptionRenewalOverride = true; this.adminApi.updateSubscriptionRenewalOverride(row.previous.requestId, this.subscriptionRenewalCurrentCampaign, this.subscriptionRenewalEditStatus, score).pipe(finalize(() => { this.isSavingSubscriptionRenewalOverride = false; this.refreshView(); })).subscribe({ next: result => { row.matchScore = result.score; row.renewalStatus = result.status as SubscriptionRenewalRow['renewalStatus']; row.renewalLabel = row.renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : row.renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد'; row.manualOverride = true; this.statusMessage = 'تم حفظ تعديل المطابقة.'; this.closeSubscriptionRenewalStudent(); this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	async exportSubscriptionRenewalAnalysis(): Promise<void> { const rows = this.visibleSubscriptionRenewalRows; if (!rows.length) { this.errorMessage = 'لا توجد نتائج لتصديرها.'; return; } const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('تحليل عدم التجديد'); sheet.views = [{ rightToLeft: true }]; sheet.columns = [{ header: 'اسم الطالب', key: 'name', width: 28 }, { header: 'واتساب', key: 'whatsapp', width: 18 }, { header: 'المدرسة', key: 'school', width: 24 }, { header: 'المعادلة', key: 'program', width: 28 }, { header: 'الحالة', key: 'status', width: 28 }, { header: 'درجة المطابقة', key: 'score', width: 16 }, { header: 'سبب المطابقة', key: 'reasons', width: 48 }, { header: 'الحملات السابقة', key: 'history', width: 60 }]; sheet.addRows(rows.map(row => ({ name: row.previous.name, whatsapp: row.previous.whatsapp, school: row.previous.school, program: row.previous.program, status: row.renewalLabel, score: `${Math.round(row.matchScore * 100)}%`, reasons: row.matchReasons.join(' · ') || 'لم يظهر تطابق قوي', history: row.history.map(item => `${item.monthLabel || item.campaignName || 'حملة'} — ${item.program}`).join(' | ') }))); sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '5B43C9' } }; const buffer = await workbook.xlsx.writeBuffer(); const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `تحليل-عدم-التجديد-${new Date().toISOString().slice(0, 10)}.xlsx`; anchor.click(); URL.revokeObjectURL(url); }
+	get pagedSubscriptionCampaigns(): SubscriptionCampaign[] { const start = (this.subscriptionCampaignPage - 1) * this.subscriptionCampaignPageSize; return this.subscriptionCampaigns.slice(start, start + this.subscriptionCampaignPageSize); }
+	get subscriptionCampaignPages(): number { return Math.max(1, Math.ceil(this.subscriptionCampaigns.length / this.subscriptionCampaignPageSize)); }
+	get subscriptionCampaignPageNumbers(): PaginationItem[] { return this.buildPaginationItems(this.subscriptionCampaignPage, this.subscriptionCampaignPages); }
+	setSubscriptionCampaignPage(page: number): void { this.subscriptionCampaignPage = Math.min(Math.max(page, 1), this.subscriptionCampaignPages); }
+	loadSubscriptionInventory(id: string): void { this.subscriptionCampaign = this.subscriptionCampaigns.find(item => item.id === id) || this.subscriptionCampaign; this.adminApi.getSubscriptionInventory(id).subscribe({ next: result => { this.subscriptionInventoryStats = result.stats || []; this.subscriptionInventoryAmountSummary = result.amountSummary || []; this.subscriptionInventory = result.data || []; this.subscriptionInventoryPage = 1; this.refreshView(); }, error: err => this.handleApiError(err) }); }
+	get filteredSubscriptionInventory() {
+		const search = this.subscriptionInventorySearch.trim().toLowerCase();
+		return this.subscriptionInventory.filter(item => {
+			const matchesSearch = !search || [item.code, item.referenceCode, item.studentName, item.studentWhatsapp, item.studentTelegram].some(value => String(value || '').toLowerCase().includes(search));
+			const matchesStatus = !this.subscriptionInventoryStatus || item.status === this.subscriptionInventoryStatus;
+			const matchesProgram = !this.subscriptionInventoryProgram || item.program === this.subscriptionInventoryProgram;
+			const matchesGroupType = !this.subscriptionInventoryGroupType || item.groupType === this.subscriptionInventoryGroupType;
+			return matchesSearch && matchesStatus && matchesProgram && matchesGroupType;
+		});
+	}
+	get subscriptionInventoryPrograms(): string[] { return Array.from(new Set(this.subscriptionInventory.map(item => item.program).filter(Boolean))); }
+	get subscriptionInventoryGroupTypes(): string[] { return Array.from(new Set(this.subscriptionInventory.map(item => item.groupType).filter(Boolean))) as string[]; }
+	get subscriptionInventoryStatsWithAmounts() { return this.subscriptionInventoryStats.map(stat => ({ ...stat, collectedAmount: this.subscriptionInventoryAmountSummary.find(item => item.program === stat.program)?.totalAmount || 0 })); }
+	get subscriptionInventoryPages(): number { return Math.max(1, Math.ceil(this.filteredSubscriptionInventory.length / this.subscriptionInventoryPageSize)); }
+	get subscriptionInventoryPageNumbers(): PaginationItem[] { return this.buildPaginationItems(this.subscriptionInventoryPage, this.subscriptionInventoryPages); }
+	get pagedSubscriptionInventory() { const start = (this.subscriptionInventoryPage - 1) * this.subscriptionInventoryPageSize; return this.filteredSubscriptionInventory.slice(start, start + this.subscriptionInventoryPageSize); }
+	resetSubscriptionInventoryPage(): void { this.subscriptionInventoryPage = 1; }
+	setSubscriptionInventoryPage(page: number): void { this.subscriptionInventoryPage = Math.min(Math.max(page, 1), this.subscriptionInventoryPages); }
+	resetSubscriptionInventoryFilters(): void { this.subscriptionInventorySearch = ''; this.subscriptionInventoryStatus = ''; this.subscriptionInventoryProgram = ''; this.subscriptionInventoryGroupType = ''; this.subscriptionInventoryPage = 1; }
+	exportSubscriptionInventory(): void { if (!this.subscriptionCampaignDetailId) return; this.adminApi.exportSubscriptionInventory(this.subscriptionCampaignDetailId).subscribe({ next: blob => { if (!blob || blob.size === 0) { this.errorMessage = 'لم يتم إنشاء ملف Excel.'; return; } const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `subscription-campaign-${this.subscriptionCampaignDetailId}-inventory.xlsx`; anchor.style.display = 'none'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); this.statusMessage = 'تم تصدير كل بيانات أكواد الحملة.'; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	openSubscriptionCampaignModal(): void { this.errorMessage = ''; this.statusMessage = ''; this.subscriptionCampaignModalSubmitted = false; this.subscriptionCampaignModalOpen = true; }
+	closeSubscriptionCampaignModal(): void { if (!this.isSavingSubscription) this.subscriptionCampaignModalOpen = false; }
+	normalizeSubscriptionProgram(value: unknown): string { return String(value ?? '').trim().toLowerCase().replace(/[\s\-_]+/g, '').replace(/إنجليزي/g, 'لغات').replace(/انجليزي/g, 'لغات'); }
+	private subscriptionCellText(value: unknown): string { const raw = (value as any)?.text ?? (value as any)?.result ?? value ?? ''; return String(raw).trim(); }
+	isSubscriptionFileValid(key: string): boolean { return this.subscriptionFileValidation[key]?.startsWith('تم التحقق') === true; }
+	async onSubscriptionFileSelected(index: number, event: Event): Promise<void> {
+		const file = (event.target as HTMLInputElement).files?.[0];
+		const key = `file_${index}`;
+		const expectedProgram = this.freeCodePrograms[index];
+		if (!file) { delete this.subscriptionFiles[key]; this.subscriptionFileValidation[key] = 'اختار ملف Excel.'; return; }
+		delete this.subscriptionFiles[key];
+		this.subscriptionFileValidation[key] = '';
+		try {
+			const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(await file.arrayBuffer());
+			const sheet = workbook.worksheets[0];
+			if (!sheet) throw new Error('ملف Excel غير صالح.');
+			let headerRow = 0; let codeColumn = 2; let programColumn = 3;
+			for (let rowNumber = 1; rowNumber <= Math.min(sheet.rowCount, 10); rowNumber += 1) {
+				const values = sheet.getRow(rowNumber).values as unknown[];
+				const headers = values.map(value => this.subscriptionCellText(value).toLowerCase());
+				const foundCode = headers.findIndex(value => { const header = String(value ?? ''); return header === 'code' || header.includes('كود'); });
+				const foundProgram = headers.findIndex(value => { const header = String(value ?? ''); return header.includes('معادلة') || header.includes('program'); });
+				if (foundCode >= 0) { headerRow = rowNumber; codeColumn = foundCode || 1; programColumn = foundProgram >= 0 ? foundProgram || 1 : 3; break; }
+			}
+			if (!headerRow) throw new Error('لم أجد صف العناوين. يجب أن يحتوي الشيت على عمود Code ونوع المعادلة.');
+			const codes: string[] = []; const programValues: string[] = [];
+			sheet.eachRow((row, rowNumber) => { if (rowNumber <= headerRow) return; const code = this.subscriptionCellText(row.getCell(codeColumn).value); if (code) { codes.push(code); const program = this.subscriptionCellText(row.getCell(programColumn).value); if (program) programValues.push(program); } });
+			const expectedCount = Number(this.subscriptionCodeCounts[expectedProgram]) || 0;
+			if (!expectedCount) throw new Error(`اكتب عدد أكواد ${expectedProgram} أولًا.`);
+			if (codes.length !== expectedCount) throw new Error(`عدد الأكواد داخل الشيت ${codes.length} وليس ${expectedCount}.`);
+			const mismatched = programValues.find(value => this.normalizeSubscriptionProgram(value) !== this.normalizeSubscriptionProgram(expectedProgram));
+			if (mismatched) throw new Error(`نوع المعادلة داخل الشيت (${mismatched}) لا يطابق ${expectedProgram}.`);
+			this.subscriptionFiles[key] = file;
+			this.subscriptionFileValidation[key] = `تم التحقق: ${codes.length} كود ونوع المعادلة مطابق.`;
+		} catch (error) { this.subscriptionFileValidation[key] = `تعذر قراءة الشيت: ${error instanceof Error ? error.message : 'صيغة الملف غير صحيحة.'}`; }
+		this.refreshView();
+	}
+	createSubscriptionCampaign(): void {
+		if (this.isSavingSubscription) return;
+		this.subscriptionCampaignModalSubmitted = true;
+		const draft = { ...this.subscriptionCampaignDraft };
+		if (!draft.name.trim() || !draft.monthLabel.trim()) { this.errorMessage = 'اكتب اسم الحملة واسم الشهر.'; return; }
+		const missing = this.freeCodePrograms.find(program => !Number(this.subscriptionCodeCounts[program]) || !this.subscriptionFiles[`file_${this.freeCodePrograms.indexOf(program)}`] || !this.subscriptionFileValidation[`file_${this.freeCodePrograms.indexOf(program)}`]?.startsWith('تم التحقق'));
+		if (missing) { this.errorMessage = `راجع عدد الأكواد وملف ${missing} قبل إنشاء الحملة.`; return; }
+		const files = { ...this.subscriptionFiles };
+		const counts = { ...this.subscriptionCodeCounts };
+		this.isSavingSubscription = true;
+		this.adminApi.createSubscriptionCampaign(draft).subscribe({
+			next: campaign => {
+				this.subscriptionCampaign = campaign;
+				this.adminApi.uploadSubscriptionCodes(campaign.id, files, counts).subscribe({
+					next: result => {
+						this.isSavingSubscription = false;
+						this.subscriptionCampaignDraft = { name: '', monthLabel: '' };
+						this.subscriptionCodeCounts = {};
+						this.subscriptionFiles = {};
+						this.subscriptionFileValidation = {};
+						this.subscriptionCampaignModalOpen = false;
+						this.statusMessage = `تم إنشاء الحملة ورفع ${result.imported || result.inserted?.length || 0} كود بنجاح.`;
+						this.errorMessage = '';
+						this.loadSubscriptionCampaigns();
+					},
+					error: err => { this.isSavingSubscription = false; this.adminApi.deleteSubscriptionCampaign(campaign.id).subscribe({ error: () => undefined }); this.handleApiError(err); this.refreshView(); }
+				});
+			},
+			error: err => { this.isSavingSubscription = false; this.handleApiError(err); this.refreshView(); }
+		});
+	}
+	uploadSubscriptionCodes(): void { if (!this.subscriptionCampaign) { this.errorMessage = 'اختار حملة أولًا.'; return; } const missing = this.freeCodePrograms.find(program => !this.subscriptionCodeCounts[program] || !this.subscriptionFiles[`file_${this.freeCodePrograms.indexOf(program)}`] || this.subscriptionFileValidation[`file_${this.freeCodePrograms.indexOf(program)}`]?.startsWith('تم التحقق') === false); if (missing) { this.errorMessage = `راجع عدد الأكواد وملف ${missing}.`; return; } if (Object.keys(this.subscriptionFiles).length !== 4) { this.errorMessage = 'ارفع ملف Excel لكل نوع معادلة.'; return; } this.isSavingSubscription = true; this.adminApi.uploadSubscriptionCodes(this.subscriptionCampaign.id, this.subscriptionFiles, this.subscriptionCodeCounts).pipe(finalize(() => { this.isSavingSubscription = false; })).subscribe({ next: result => { this.subscriptionFiles = {}; this.subscriptionFileValidation = {}; this.subscriptionInventoryStats = result.stats || []; this.statusMessage = `تم رفع ${result.imported || result.inserted?.length || 0} كود. المكرر: ${result.duplicates || result.duplicates?.length || 0}.`; this.loadSubscriptionInventory(this.subscriptionCampaign!.id); }, error: err => this.handleApiError(err) }); }
+	openSubscriptionCampaignDetails(campaign: SubscriptionCampaign): void { window.open(`${window.location.origin}/admin?view=subscription-codes&campaignId=${encodeURIComponent(campaign.id)}`, '_blank', 'noopener,noreferrer'); }
+	toggleSubscriptionCampaign(campaign: SubscriptionCampaign): void {
+		if (this.subscriptionCampaignUpdatingId === campaign.id) return;
+		const nextEnabled = !(campaign.enabled && campaign.status === 'active');
+		this.subscriptionCampaignUpdatingId = campaign.id;
+		this.adminApi.updateSubscriptionCampaign(campaign.id, { enabled: nextEnabled, status: nextEnabled ? 'active' : 'closed' }).pipe(finalize(() => { this.subscriptionCampaignUpdatingId = ''; this.refreshView(); })).subscribe({
+			next: updated => { Object.assign(campaign, updated); this.subscriptionCampaign = this.subscriptionCampaign?.id === updated.id ? updated : this.subscriptionCampaign; this.statusMessage = nextEnabled ? 'تم تفعيل الحملة وإغلاق أي حملة أخرى نشطة.' : 'تم إيقاف الحملة.'; this.errorMessage = ''; this.loadSubscriptionCampaigns(); },
+			error: err => this.handleApiError(err)
+		});
+	}
+	closeSubscriptionCampaignDetails(): void { void this.router.navigate(['/admin'], { queryParams: { view: 'subscription-codes' }, replaceUrl: true }); }
+	toggleSubscriptionActionMenu(item: SubscriptionRequest, event?: MouseEvent): void {
+		const shouldOpen = this.openSubscriptionActionMenuId !== item.id;
+		this.openSubscriptionActionMenuId = shouldOpen ? item.id : null;
+		if (shouldOpen) {
+			const trigger = event?.currentTarget as HTMLElement | null;
+			const rowIndex = this.subscriptionRequests.indexOf(item);
+			this.positionActionMenu(trigger, '--subscription-actions-top', '--subscription-actions-left', 160, 145, '.subscription-actions-menu__panel', () => document.querySelectorAll<HTMLElement>('.subscription-actions-menu__trigger').item(rowIndex));
+		}
+		this.refreshView();
+	}
+	closeSubscriptionActionMenu(): void { this.openSubscriptionActionMenuId = null; this.refreshView(); }
+	openSubscriptionEdit(item: SubscriptionRequest): void {
+		this.closeSubscriptionActionMenu();
+		this.subscriptionEditPreviousOverflow = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		this.subscriptionPendingEdit = item;
+		this.subscriptionEditDraft = {
+			program: item.program || '',
+			name: item.name || '',
+			whatsapp: item.whatsapp || '',
+			telegram: item.telegram || '',
+			supervisor: item.supervisor || '',
+			groupType: item.groupType || '',
+			paymentRecipient: item.paymentRecipient || '',
+			transferFrom: item.transferFrom || '',
+			transferAt: item.transferAt || '',
+			school: item.school || ''
+		};
+		this.errorMessage = '';
+		this.subscriptionEditValidationError = '';
+		this.subscriptionEditPhoneTouched = { whatsapp: false, telegram: false, paymentRecipient: false, transferFrom: false };
+	}
+	subscriptionEditPhoneError(value: string, label: string): string {
+		const field = label === 'رقم واتساب' ? 'whatsapp' : label === 'رقم تليجرام' ? 'telegram' : label === 'رقم التحويل إليه' ? 'paymentRecipient' : 'transferFrom';
+		if (!this.subscriptionEditPhoneTouched[field]) return '';
+		const normalized = String(value || '').trim();
+		if (!normalized) return `${label} مطلوب.`;
+		return /^01\d{9}$/.test(normalized) ? '' : `${label} يجب أن يكون رقمًا مصريًا صحيحًا من 11 رقمًا يبدأ بـ 01.`;
+	}
+	subscriptionEditPhoneFieldError(field: 'whatsapp' | 'telegram' | 'paymentRecipient' | 'transferFrom', value: string, label: string): string {
+		return this.subscriptionEditPhoneTouched[field] ? this.subscriptionEditPhoneError(value, label) : '';
+	}
+	onSubscriptionEditPhoneChange(field: 'whatsapp' | 'telegram' | 'paymentRecipient' | 'transferFrom'): void {
+		this.subscriptionEditPhoneTouched[field] = true;
+		this.subscriptionEditValidationError = '';
+	}
+	onSubscriptionEditProgramChange(): void {
+		if (!this.subscriptionEditSupervisorOptions.includes(this.subscriptionEditDraft.supervisor)) this.subscriptionEditDraft.supervisor = '';
+	}
+	openSubscriptionDelete(item: SubscriptionRequest): void { this.closeSubscriptionActionMenu(); this.subscriptionPendingDelete = item; this.subscriptionEditPreviousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; this.refreshView(); }
+	closeSubscriptionDelete(): void { this.subscriptionPendingDelete = null; document.body.style.overflow = this.subscriptionEditPreviousOverflow; this.refreshView(); }
+	deleteSubscriptionRequest(): void { const item = this.subscriptionPendingDelete; if (!item || this.isSavingSubscription) return; this.isSavingSubscription = true; this.adminApi.deleteSubscriptionRequest(item.id).pipe(finalize(() => { this.isSavingSubscription = false; this.refreshView(); })).subscribe({ next: () => { this.closeSubscriptionDelete(); this.loadSubscriptionRequests(true); }, error: err => this.handleApiError(err) }); }
+	closeSubscriptionEdit(): void {
+		if (this.isSavingSubscriptionEdit) return;
+		document.body.style.overflow = this.subscriptionEditPreviousOverflow;
+		this.subscriptionEditPreviousOverflow = '';
+		this.subscriptionPendingEdit = null;
+		this.subscriptionEditValidationError = '';
+		this.refreshView();
+	}
+	saveSubscriptionEdit(): void {
+		const item = this.subscriptionPendingEdit;
+		if (!item || this.isSavingSubscriptionEdit) return;
+		const phoneFields: Array<['whatsapp' | 'telegram' | 'paymentRecipient' | 'transferFrom', string, string]> = [
+			['whatsapp', this.subscriptionEditDraft.whatsapp, 'رقم واتساب'],
+			['telegram', this.subscriptionEditDraft.telegram, 'رقم تليجرام'],
+			['paymentRecipient', this.subscriptionEditDraft.paymentRecipient, 'رقم التحويل إليه'],
+			['transferFrom', this.subscriptionEditDraft.transferFrom, 'رقم التحويل منه']
+		];
+		phoneFields.forEach(([field]) => this.subscriptionEditPhoneTouched[field] = true);
+		if (phoneFields.some(([, value, label]) => this.subscriptionEditPhoneError(value, label))) { this.subscriptionEditValidationError = ''; return; }
+		this.subscriptionEditValidationError = '';
+		const payload = Object.fromEntries(Object.entries(this.subscriptionEditDraft).map(([key, value]) => [key, String(value ?? '').trim()])) as Partial<SubscriptionRequest>;
+		this.isSavingSubscriptionEdit = true;
+		this.adminApi.updateSubscriptionRequest(item.id, payload).pipe(finalize(() => { this.isSavingSubscriptionEdit = false; this.refreshView(); })).subscribe({
+			next: updated => {
+				Object.assign(item, updated);
+				item.groupType = updated.groupType || payload.groupType || '';
+				this.isSavingSubscriptionEdit = false;
+				this.closeSubscriptionEdit();
+				this.statusMessage = 'تم تعديل بيانات الطالب بنجاح.';
+				this.errorMessage = '';
+				this.loadSubscriptionRequests(true);
+			},
+			error: err => {
+				this.subscriptionEditValidationError = err?.error?.message || 'تعذر حفظ التعديلات.';
+				this.errorMessage = '';
+				this.refreshView();
+			}
+		});
+	}
+	openSubscriptionNote(item: SubscriptionRequest): void { this.closeSubscriptionActionMenu(); this.subscriptionNotePreviousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; this.subscriptionPendingNote = item; this.subscriptionNoteDraft = item.adminNote || ''; this.errorMessage = ''; }
+	closeSubscriptionNote(): void { if (this.isSavingSubscriptionNote) return; document.body.style.overflow = this.subscriptionNotePreviousOverflow; this.subscriptionNotePreviousOverflow = ''; this.subscriptionPendingNote = null; this.subscriptionNoteDraft = ''; this.refreshView(); }
+	saveSubscriptionNote(): void { const item = this.subscriptionPendingNote; if (!item || this.isSavingSubscriptionNote) return; this.isSavingSubscriptionNote = true; this.adminApi.updateSubscriptionRequest(item.id, { adminNote: this.subscriptionNoteDraft.trim() }).pipe(finalize(() => { this.isSavingSubscriptionNote = false; this.refreshView(); })).subscribe({ next: updated => { Object.assign(item, updated); document.body.style.overflow = this.subscriptionNotePreviousOverflow; this.subscriptionNotePreviousOverflow = ''; this.subscriptionPendingNote = null; this.subscriptionNoteDraft = ''; this.statusMessage = 'تم حفظ المبلغ.'; this.errorMessage = ''; this.loadSubscriptionRequests(true); }, error: err => this.handleApiError(err) }); }
+	formatSubscriptionDateTime(value: string | undefined): string {
+		if (!value) return '—';
+		const date = new Date(value);
+		if (Number.isNaN(date.getTime())) return value;
+		const pad = (part: number) => String(part).padStart(2, '0');
+		const hours = date.getHours();
+		const period = hours >= 12 ? 'PM' : 'AM';
+		const hour12 = hours % 12 || 12;
+		return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(hour12)}:${pad(date.getMinutes())} ${period}`;
+	}
+	formatSubscriptionDatePart(value: string | undefined): string { return this.formatSubscriptionDateTime(value).split(' ')[0]; }
+	formatSubscriptionTimePart(value: string | undefined): string { return this.formatSubscriptionDateTime(value).split(' ').slice(1).join(' '); }
+	async copySubscriptionCode(code: string): Promise<void> {
+		if (!code) return;
+		this.copiedSubscriptionCode = code;
+		this.errorMessage = '';
+		this.changeDetector.detectChanges();
+		try {
+			if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code);
+			else {
+				const input = document.createElement('textarea'); input.value = code; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.focus(); input.select(); document.execCommand('copy'); input.remove();
+			}
+			window.setTimeout(() => { if (this.copiedSubscriptionCode === code) this.copiedSubscriptionCode = ''; }, 1600);
+		} catch { this.copiedSubscriptionCode = ''; this.errorMessage = 'تعذر نسخ الكود، حاول مرة أخرى.'; }
+	}
+	async copySubscriptionTransferFrom(phone: string): Promise<void> {
+		const normalized = String(phone || '').trim();
+		if (!normalized || normalized === '—') return;
+		this.copiedSubscriptionTransferFrom = normalized;
+		this.errorMessage = '';
+		this.changeDetector.detectChanges();
+		try {
+			if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(normalized);
+			else {
+				const input = document.createElement('textarea'); input.value = normalized; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.focus(); input.select(); document.execCommand('copy'); input.remove();
+			}
+			window.setTimeout(() => { if (this.copiedSubscriptionTransferFrom === normalized) this.copiedSubscriptionTransferFrom = ''; }, 1600);
+		} catch { this.copiedSubscriptionTransferFrom = ''; this.errorMessage = 'تعذر نسخ الرقم، حاول مرة أخرى.'; }
+	}
+	async copySubscriptionTelegram(phone: string): Promise<void> {
+		const normalized = String(phone || '').trim();
+		if (!normalized || normalized === '—') return;
+		this.copiedSubscriptionTelegram = normalized;
+		this.errorMessage = '';
+		this.changeDetector.detectChanges();
+		try {
+			if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(normalized);
+			else { const input = document.createElement('textarea'); input.value = normalized; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.focus(); input.select(); document.execCommand('copy'); input.remove(); }
+			window.setTimeout(() => { if (this.copiedSubscriptionTelegram === normalized) this.copiedSubscriptionTelegram = ''; }, 1600);
+		} catch { this.copiedSubscriptionTelegram = ''; this.errorMessage = 'تعذر نسخ الرقم، حاول مرة أخرى.'; }
+	}
+	async copySubscriptionParentWhatsapp(phone: string): Promise<void> {
+		const normalized = String(phone || '').trim();
+		if (!normalized || normalized === '—') return;
+		this.copiedSubscriptionParentWhatsapp = normalized;
+		this.errorMessage = '';
+		this.changeDetector.detectChanges();
+		try {
+			if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(normalized);
+			else { const input = document.createElement('textarea'); input.value = normalized; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.focus(); input.select(); document.execCommand('copy'); input.remove(); }
+			window.setTimeout(() => { if (this.copiedSubscriptionParentWhatsapp === normalized) this.copiedSubscriptionParentWhatsapp = ''; }, 1600);
+		} catch { this.copiedSubscriptionParentWhatsapp = ''; this.errorMessage = 'تعذر نسخ رقم ولي الأمر، حاول مرة أخرى.'; }
+	}
+	approveSubscriptionRequest(item: SubscriptionRequest): void { this.adminApi.updateSubscriptionRequest(item.id, { status: 'approved' }).subscribe({ next: updated => { Object.assign(item, updated); this.statusMessage = 'تم اعتماد الطلب للمراجعة النهائية.'; }, error: err => this.handleApiError(err) }); }
+	openSubscriptionIssue(item: SubscriptionRequest): void { this.subscriptionPendingIssue = item; this.subscriptionIssueDraft = ''; this.subscriptionIssueMessageSelections = []; this.errorMessage = ''; }
+	toggleSubscriptionIssueMessage(key: string, event: Event): void { const checked = (event.target as HTMLInputElement).checked; this.subscriptionIssueMessageSelections = checked ? [...new Set([...this.subscriptionIssueMessageSelections, key])] : this.subscriptionIssueMessageSelections.filter(item => item !== key); }
+	saveSubscriptionIssue(): void { if (!this.subscriptionPendingIssue) return; if (!this.subscriptionIssueMessageSelections.length && !this.subscriptionIssueDraft.trim()) { this.errorMessage = 'اختار رسالة أو اكتب تفاصيل إضافية لإرسالها للطالب.'; return; } const item = this.subscriptionPendingIssue; const selectedMessages = this.subscriptionIssueMessageOptions.filter(option => this.subscriptionIssueMessageSelections.includes(option.key)).map(option => option.message); const customMessage = this.subscriptionIssueDraft.trim(); const messageParts = [...selectedMessages, customMessage].filter(Boolean); const savedReason = messageParts.join('\n\n'); const whatsappMessage = messageParts.join('\n\n'); this.adminApi.issueSubscriptionProblem(item.id, savedReason).subscribe({ next: updated => { Object.assign(item, updated); this.openSubscriptionWhatsapp(updated, whatsappMessage, true); this.subscriptionPendingIssue = null; this.statusMessage = 'تم حفظ المشكلة وتجهيز رسالة واتساب بالرسائل المحددة.'; this.errorMessage = ''; }, error: err => this.handleApiError(err) }); }
+	sendSubscriptionCode(item: SubscriptionRequest): void { this.adminApi.sendSubscriptionCode(item.id).subscribe({ next: updated => { Object.assign(item, updated); const whatsappUrl = this.getSubscriptionWhatsappUrl(updated, 'يارب يكون شهر مميز !', true); this.statusMessage = 'تم تخصيص الكود، جاري فتح واتساب برسالة الطالب.'; this.errorMessage = ''; this.loadSubscriptionRequests(true); window.location.assign(whatsappUrl); }, error: err => this.handleApiError(err) }); }
+	withdrawSubscriptionRequest(item: SubscriptionRequest): void { if (item.status === 'withdrawn' || !window.confirm(`تأكيد تسجيل انسحاب ${item.name}؟ سيتم حفظ أن المبلغ تم استرداده.`)) return; this.adminApi.withdrawSubscriptionRequest(item.id).subscribe({ next: updated => { Object.assign(item, updated); this.statusMessage = 'تم تسجيل الانسحاب بنجاح وتم استرداد المبلغ.'; this.errorMessage = ''; this.closeSubscriptionActionMenu(); this.loadSubscriptionRequests(true); }, error: err => this.handleApiError(err) }); }
+	getSubscriptionWhatsappUrl(item: SubscriptionRequest, heading: string, compact = false, rawMessage = false): string { const message = rawMessage ? heading : compact ? [heading, `كود التفعيل لشهر ${item.monthLabel || 'الحملة الحالية'}`, `الكود: ${item.assignedCode || '—'}`, `الاسم: ${item.name}`, `نوع المعادلة: ${item.program}`].join('\n') : [heading, `الرقم المرجعي: ${item.referenceCode || item.id}`, `الاسم: ${item.name}`, `واتساب: ${item.whatsapp}`, `تليجرام: ${item.telegram}`, `المشرف: ${item.supervisor}`, `نوع المعادلة: ${item.program}`, `حولت على رقم: ${item.paymentRecipient}`, `حولت من رقم: ${item.transferFrom}`, `وقت التحويل: ${item.transferAt}`, `المدرسة: ${item.school}`, item.assignedCode ? `الكود: ${item.assignedCode}` : '', item.issueReason ? `سبب المشكلة: ${item.issueReason}` : ''].filter(Boolean).join('\n'); const digits = item.whatsapp.replace(/\D/g, ''); const international = digits.startsWith('20') ? digits : digits.startsWith('0') ? `20${digits.slice(1)}` : `20${digits}`; return `https://api.whatsapp.com/send?phone=${international}&text=${encodeURIComponent(message)}`; }
+	openSubscriptionWhatsapp(item: SubscriptionRequest, heading: string, rawMessage = false): void { window.open(this.getSubscriptionWhatsappUrl(item, heading, false, rawMessage), '_blank', 'noopener,noreferrer'); }
+	openSubscriptionView(item: SubscriptionRequest): void { this.subscriptionViewPreviousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; this.subscriptionPendingView = item; for (const kind of ['payment_receipt', 'identity_card']) { const key = `${item.id}:${kind}`; this.adminApi.getSubscriptionDocument(item.id, kind).subscribe({ next: blob => { const old = this.subscriptionDocumentPreviewUrls[key]; if (old) URL.revokeObjectURL(old); this.subscriptionDocumentPreviewUrls[key] = URL.createObjectURL(blob); this.refreshView(); }, error: err => this.handleApiError(err) }); } }
+	closeSubscriptionView(): void { document.body.style.overflow = this.subscriptionViewPreviousOverflow; this.subscriptionViewPreviousOverflow = ''; this.subscriptionPendingView = null; this.refreshView(); }
+	openSubscriptionSchoolPopup(school: string): void { this.subscriptionSchoolPopupText = school || ''; document.body.style.overflow = 'hidden'; this.refreshView(); }
+	closeSubscriptionSchoolPopup(): void { this.subscriptionSchoolPopupText = null; document.body.style.overflow = ''; this.refreshView(); }
+	@HostListener('document:keydown.escape')
+	closeSubscriptionPopupsOnEscape(): void {
+		if (this.subscriptionSchoolPopupText !== null) return this.closeSubscriptionSchoolPopup();
+		if (this.subscriptionDocumentModal || this.subscriptionDocumentLoading) return this.closeSubscriptionDocument();
+		if (this.subscriptionPendingView) return this.closeSubscriptionView();
+		if (this.subscriptionPendingEdit) return this.closeSubscriptionEdit();
+		if (this.subscriptionPendingDelete) return this.closeSubscriptionDelete();
+		if (this.subscriptionPendingNote) return this.closeSubscriptionNote();
+		if (this.subscriptionPendingIssue) { this.subscriptionPendingIssue = null; this.refreshView(); return; }
+		if (this.subscriptionCampaignModalOpen) return this.closeSubscriptionCampaignModal();
+		if (this.freeCodeCampaignModalOpen) return this.closeFreeCodeCampaignModal();
+		if (this.freeCodeDetailCampaign) return this.closeFreeCodeCampaignDetails();
+		if (this.customerImportPreview) return this.cancelCustomerImport();
+		if (this.customerImportInstructionsOpen) return this.closeCustomerImportInstructions();
+		if (this.customerPendingEdit) return this.closeCustomerEdit();
+		if (this.customerPendingDeletion) return this.closeDeleteCustomerDialog();
+		if (this.customerPendingNote) return this.closeCustomerNote();
+		if (this.customerPendingReadNote) return this.closeCustomerReadNote();
+		if (this.customerPendingView) return this.closeCustomerView();
+		if (this.leadPendingDeletion) return this.closeDeleteLeadDialog();
+		if (this.leadPendingNote) return this.closeLeadNote();
+		if (this.leadPendingReadNote) return this.closeLeadReadNote();
+		if (this.leadPendingView) return this.closeLeadView();
+		if (this.wheelPendingDeletion) return this.closeDeleteWheelDialog();
+		if (this.wheelPendingNote) return this.closeWheelNote();
+		if (this.wheelPendingReadNote) return this.closeWheelReadNote();
+		if (this.wheelPendingView) return this.closeWheelView();
+		if (this.newsPendingDeletion) return this.closeNewsDeleteDialog();
+	}
+	openSubscriptionDocument(item: SubscriptionRequest, kind: 'payment_receipt' | 'identity_card'): void { this.closeSubscriptionDocument(false); this.subscriptionDocumentPreviousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; this.subscriptionDocumentLoading = true; this.subscriptionDocumentModal = { item, kind, url: '', mimeType: '' }; this.adminApi.getSubscriptionDocument(item.id, kind).subscribe({ next: blob => { this.subscriptionDocumentModal = { item, kind, url: URL.createObjectURL(blob), mimeType: blob.type || 'application/octet-stream' }; this.subscriptionDocumentLoading = false; this.refreshView(); }, error: err => { this.closeSubscriptionDocument(false); this.handleApiError(err); } }); }
+	closeSubscriptionDocument(refresh = true): void { if (this.subscriptionDocumentModal?.url) URL.revokeObjectURL(this.subscriptionDocumentModal.url); if (this.subscriptionDocumentModal || this.subscriptionDocumentLoading) document.body.style.overflow = this.subscriptionDocumentPreviousOverflow; this.subscriptionDocumentPreviousOverflow = ''; this.subscriptionDocumentModal = null; this.subscriptionDocumentLoading = false; if (refresh) this.refreshView(); }
+	isSubscriptionDocumentImage(): boolean { return this.subscriptionDocumentModal?.mimeType.startsWith('image/') === true; }
+	downloadSubscriptionDocument(): void { const modal = this.subscriptionDocumentModal; if (!modal?.url) return; const extension = modal.mimeType === 'application/pdf' ? 'pdf' : modal.mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'bin'; const label = modal.kind === 'payment_receipt' ? 'إيصال-الدفع' : 'صورة-البطاقة'; const anchor = document.createElement('a'); anchor.href = modal.url; anchor.download = `${label}-${modal.item.referenceCode || modal.item.id}.${extension}`; anchor.click(); }
 
 	get hasCustomForm(): boolean {
 		return ['home', 'faq', 'contact', 'subscription-details', 'subscription-engineering-ar', 'subscription-engineering-en', 'subscription-computers-ar', 'subscription-computers-en', 'news-app', 'news-equation', 'launch-offer'].includes(this.selectedPageKey);
 	}
 
 	get groupedPageOptions(): Array<{ group: string; pages: PageOption[] }> {
-		const visiblePages = this.auth.isLeadsOnly() ? this.pageOptions.filter(page => page.key === 'batch-2027') : this.pageOptions;
-		return visiblePages.reduce<Array<{ group: string; pages: PageOption[] }>>((groups, page) => {
-			const existingGroup = groups.find(item => item.group === page.group);
-			if (existingGroup) { existingGroup.pages.push(page); return groups; }
-			groups.push({ group: page.group, pages: [page] });
-			return groups;
+		const visiblePages = this.auth.isLeadsOnly()
+			? this.pageOptions.filter(page => page.key === 'batch-2027')
+			: this.fullAdminAccount
+				? this.pageOptions
+				: this.pageOptions.filter(page => this.auth.canAccessPage(page.key));
+		const groups = visiblePages.reduce<Array<{ group: string; pages: PageOption[] }>>((result, page) => {
+			const existingGroup = result.find(item => item.group === page.group);
+			if (existingGroup) { existingGroup.pages.push(page); return result; }
+			result.push({ group: page.group, pages: [page] });
+			return result;
 		}, []);
+		const canAccessSubscriptionAdmin = this.auth.canAccessFeature('subscription-requests') || this.auth.canAccessFeature('subscription-codes') || this.auth.canAccessFeature('subscription-renewal-analysis');
+		if (canAccessSubscriptionAdmin && !groups.some(item => item.group === 'الاشتراكات')) groups.push({ group: 'الاشتراكات', pages: [] });
+		return groups;
 	}
+	sidebarPageTitle(page: PageOption): string { return page.title.replace(/\s*[—-]\s*دفعة 2027\s*$/u, ''); }
 
 	private resolvePageKey(value: string | null): CmsPageKey {
 		if (this.auth.isLeadsOnly()) return 'batch-2027';
@@ -1163,16 +1816,20 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 	}
 
 	private resolveDataView(value: string | null): AdminDataView | null {
-		const allowed: AdminDataView[] = ['overview', 'leads', 'customers', 'feedback', 'programs', 'wheel', 'free-codes', 'admins', 'finance', 'finance-payroll', 'finance-studio', 'finance-application'];
+		const allowed: AdminDataView[] = ['overview', 'leads', 'customers', 'feedback', 'programs', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'subscription-renewal-analysis', 'admins', 'analytics', 'finance', 'finance-payroll', 'finance-studio', 'finance-application'];
 		if (!value || !allowed.includes(value as AdminDataView)) return null;
 		const view = value as AdminDataView;
 		if (this.employeeAccount && !this.canManageEmployees && view !== 'finance-payroll') return null;
 		if (view === 'feedback') return this.auth.canAccessFeature('feedback') ? view : null;
 		if (view === 'customers') return this.auth.canAccessFeature('customers') ? view : null;
 		if (view === 'free-codes') return this.auth.canAccessFeature('free-codes') ? view : null;
+		if (view === 'subscription-requests') return this.auth.canAccessFeature('subscription-requests') ? view : null;
+		if (view === 'subscription-codes') return this.auth.canAccessFeature('subscription-codes') ? view : null;
+		if (view === 'subscription-renewal-analysis') return this.auth.canAccessFeature('subscription-renewal-analysis') ? view : null;
 		if (view === 'overview' || view === 'programs' || view === 'admins') {
 			return this.auth.getRole() === 'admin' ? view : null;
 		}
+		if (view === 'analytics') return this.auth.canAccessFeature('analytics') || this.adminUsername === 'localadmin' ? view : null;
 		if (view === 'finance') return this.auth.canAccessFeature('finance') ? view : null;
 		if (view === 'finance-payroll') return this.auth.canAccessFeature('finance-payroll') ? view : null;
 		if (view === 'finance-studio') return this.auth.canAccessFeature('finance-studio') ? view : null;
@@ -1192,6 +1849,6 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 
 	canAccessPage(pageKey: string): boolean { return this.auth.canAccessPage(pageKey); }
 
-	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'feedback' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { return this.auth.canAccessFeature(feature); }
+	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'feedback' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { return this.auth.canAccessFeature(feature); }
 	canAccessCustomerPermission(_permission: string): boolean { return this.auth.canAccessFeature('customers'); }
 }

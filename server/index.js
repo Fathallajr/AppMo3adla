@@ -7,6 +7,8 @@ const multer = require('multer');
 const compression = require('compression');
 const swaggerUi = require('swagger-ui-express');
 const ExcelJS = require('exceljs');
+const archiver = require('archiver');
+const geoip = require('geoip-lite');
 const database = require('./database');
 
 const app = express();
@@ -17,11 +19,12 @@ app.use(compression());
 const PORT = process.env.PORT || 3001;
 const ADMIN_USERNAME = String(process.env.ADMIN_USERNAME || '').trim();
 const ADMIN_PASSWORD = String(process.env.ADMIN_PASSWORD || '');
+const ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const analyticsGeoCache = new Map();
 const LEADS_ADMIN_USERNAME = process.env.LEADS_ADMIN_USERNAME || '';
 const LEADS_ADMIN_PASSWORD = process.env.LEADS_ADMIN_PASSWORD || '';
 const PAGE_KEYS = [
 	'home',
-	'photos-2025',
 	'faq',
 	'contact',
 	'news-equation',
@@ -46,14 +49,15 @@ const PAGE_KEYS = [
 	,'subscription-computers-en'
 	,'employees'
 ];
-const LEAD_STATUSES = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'not_interested', 'follow_up', 'closed'];
+const LEAD_STATUSES = ['new', 'batch_28', 'contacted', 'no_response', 'interested', 'registered', 'free_code', 'not_interested', 'follow_up', 'closed'];
 const LEAD_STATUS_LABELS = {
 	new: 'جديد',
 	batch_28: 'دفعة 28',
-	contacted: 'تم التواصل',
+	contacted: 'مكثف',
 	no_response: 'لم يرد',
 	interested: 'مهتم',
 	registered: 'مسجل',
+	free_code: 'كود مجاني',
 	not_interested: 'غير مهتم',
 	follow_up: 'متابعة',
 	closed: 'مغلق',
@@ -69,7 +73,7 @@ const WHEEL_STATE_FILE = path.join(DATA_DIR, 'wheel-state.json');
 const WHEEL_TTL_MS = 30 * 60 * 1000;
 const MAX_WHEEL_ATTEMPTS = 3;
 const FREE_CODE_SETTINGS_KEY = 'batch-2027-free-codes-v1';
-const FREE_CODE_PROGRAMS = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة إنجليزي', 'معادلة حاسبات إنجليزي'];
+const FREE_CODE_PROGRAMS = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
 const WHEEL_OPTIONS = [
 	{ id: 'cash-50', label: '50 جنيه', weight: 30, available: true },
 	{ id: 'lucky-chance', label: 'حظ سعيد', weight: 67, available: false },
@@ -102,6 +106,9 @@ const SUBSCRIPTION_PAGE_KEYS = [
 	'subscription-computers-en'
 ];
 const SUPPORT_WHATSAPP_NUMBER = '201080681865';
+const SUBSCRIPTION_PROGRAMS = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
+const SUBSCRIPTION_SUPERVISORS = ['مهندسة حبيبة', 'مهندسة هدير', 'مهندسة ندى', 'مهندسة مي', 'مهندسة إيمان', 'مهندسة أشرقت', 'طالب جديد'];
+const SUBSCRIPTION_STATUSES = ['pending_review', 'approved', 'data_issue', 'sent', 'withdrawn'];
 const SUBSCRIPTION_VALIDITY_POINTS = [
 	'الكود شغال لغاية آخر الشهر فقط',
 	'مع انتهاء الشهر بيقفل المحتوى تلقائياً',
@@ -299,6 +306,22 @@ function getNowIso() {
 	return new Date().toISOString();
 }
 
+// The browser sends datetime-local values without a timezone. Interpret those
+// values as Cairo local time before comparing them with the UTC server clock.
+function parseEgyptLocalDateTime(value) {
+	const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+	if (!match) return null;
+	const [, year, month, day, hour, minute, second = '00'] = match;
+	const naiveUtc = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+	const naiveDate = new Date(naiveUtc);
+	if (naiveDate.getUTCFullYear() !== Number(year) || naiveDate.getUTCMonth() !== Number(month) - 1 || naiveDate.getUTCDate() !== Number(day) || naiveDate.getUTCHours() !== Number(hour) || naiveDate.getUTCMinutes() !== Number(minute) || naiveDate.getUTCSeconds() !== Number(second)) return null;
+	const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', timeZoneName: 'longOffset' }).formatToParts(naiveDate);
+	const offsetText = parts.find(part => part.type === 'timeZoneName')?.value || 'GMT';
+	const offsetMatch = offsetText.match(/^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/);
+	const offsetMinutes = offsetMatch ? (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3] || 0)) * (offsetMatch[1] === '+' ? 1 : -1) : 0;
+	return naiveUtc - offsetMinutes * 60 * 1000;
+}
+
 const DEFAULT_FREE_CODE_SETTINGS = { enabled: true, endsAt: '', limit: 0 };
 
 async function getFreeCodeSettings() {
@@ -313,11 +336,60 @@ async function getFreeCodeSettings() {
 }
 
 async function getFreeCodeStatus() {
-	const settings = await getFreeCodeSettings();
-	const claimedCount = await database.countFreeCodeRequests();
-	const hasExpired = settings.endsAt && Date.parse(settings.endsAt) <= Date.now();
-	const reachedLimit = settings.limit > 0 && claimedCount >= settings.limit;
-	return { ...settings, claimedCount, remaining: settings.limit > 0 ? Math.max(settings.limit - claimedCount, 0) : null, open: settings.enabled && !hasExpired && !reachedLimit };
+	let campaigns = await database.listFreeCodeCampaigns();
+	for (const campaign of campaigns) {
+		if (campaign.status === 'active' && campaign.endsAt && Date.parse(campaign.endsAt) <= Date.now()) await database.updateFreeCodeCampaign(campaign.id, { status: 'expired', enabled: false });
+		else if (campaign.status === 'active' && campaign.limit > 0 && campaign.claimedCount >= campaign.limit) await database.updateFreeCodeCampaign(campaign.id, { status: 'completed', enabled: false });
+	}
+	if (campaigns.some(item => item.status === 'active' && item.endsAt && Date.parse(item.endsAt) <= Date.now()) || campaigns.some(item => item.status === 'active' && item.limit > 0 && item.claimedCount >= item.limit)) campaigns = await database.listFreeCodeCampaigns();
+	campaigns = await Promise.all(campaigns.map(async campaign => ({ ...campaign, inventoryStats: campaign.deliveryMethod === 'automatic' ? await database.getFreeCodeInventoryStats(campaign.id) : [] })));
+	const active = campaigns.find(item => item.status === 'active' && item.enabled && (!item.endsAt || Date.parse(item.endsAt) > Date.now()) && (item.limit === 0 || item.claimedCount < item.limit)) || null;
+	const inventoryStats = active && active.deliveryMethod === 'automatic' ? await database.getFreeCodeInventoryStats(active.id) : [];
+	if (!active) return { ...DEFAULT_FREE_CODE_SETTINGS, deliveryMethod: 'whatsapp', claimedCount: 0, remaining: null, open: false, campaign: null, campaigns, inventoryStats: [] };
+	const hasAvailableCode = active.deliveryMethod !== 'automatic' || inventoryStats.some(item => Number(item.available) > 0);
+	return { enabled: active.enabled, open: true, endsAt: active.endsAt || '', limit: active.limit, claimedCount: active.claimedCount, remaining: active.remaining, deliveryMethod: active.deliveryMethod || 'whatsapp', campaign: active, campaigns, inventoryStats, hasAvailableCode };
+}
+
+function normalizeFreeCode(value) { return String(value || '').trim().replace(/\s+/g, '').toUpperCase(); }
+function normalizeFreeCodeProgram(value) { const program = String(value || '').trim(); return program.replace(/معادلة هندسة إنجليزي/g, 'معادلة هندسة لغات').replace(/معادلة حاسبات إنجليزي/g, 'معادلة حاسبات لغات'); }
+function normalizeFreeCodeExpiry(value) { if (!value) return ''; const date = value instanceof Date ? value : new Date(String(value)); return Number.isNaN(date.getTime()) ? '' : date.toISOString(); }
+function normalizeSubscriptionProgram(value) { return String(value || '').trim().toLowerCase().replace(/[\s\-_]+/g, '').replace(/إنجليزي/g, 'لغات').replace(/انجليزي/g, 'لغات'); }
+function subscriptionCellText(cell) { const value = cell?.value; return String(value?.text || value?.result || value || '').trim(); }
+async function parseSubscriptionCodeSheet(buffer, expectedProgram, expectedCount) {
+	const workbook = new ExcelJS.Workbook();
+	await workbook.xlsx.load(buffer);
+	const sheet = workbook.worksheets[0];
+	if (!sheet) throw new Error('ملف Excel غير صالح.');
+	let headerRow = 0; let codeColumn = 2; let programColumn = 3;
+	for (let rowNumber = 1; rowNumber <= Math.min(sheet.rowCount, 10); rowNumber += 1) {
+		const values = sheet.getRow(rowNumber).values || [];
+		let codeIndex = -1; let programIndex = -1;
+		for (let index = 1; index < values.length; index += 1) {
+			const header = String(values[index]?.text ?? values[index]?.result ?? values[index] ?? '').trim().toLowerCase();
+			if (header === 'code' || String(header).includes('كود')) codeIndex = index;
+			if (String(header).includes('معادلة') || String(header).includes('program')) programIndex = index;
+		}
+		if (codeIndex > 0) { headerRow = rowNumber; codeColumn = codeIndex; programColumn = programIndex > 0 ? programIndex : 3; break; }
+	}
+	if (!headerRow) throw new Error('لم أجد صف العناوين. يجب أن يحتوي الشيت على عمود Code ونوع المعادلة.');
+	const rows = []; const programValues = [];
+	sheet.eachRow((row, rowNumber) => {
+		if (rowNumber <= headerRow) return;
+		const code = subscriptionCellText(row.getCell(codeColumn));
+		if (!code) return;
+		const programValue = subscriptionCellText(row.getCell(programColumn));
+		if (programValue) programValues.push(programValue);
+		rows.push({ program: expectedProgram, code, normalizedCode: normalizeFreeCode(code) });
+	});
+	if (!rows.length) throw new Error(`لم يتم العثور على أكواد ${expectedProgram} داخل الشيت.`);
+	if (Number(expectedCount) !== rows.length) throw new Error(`عدد الأكواد داخل شيت ${expectedProgram} هو ${rows.length} وليس ${expectedCount}.`);
+	const mismatch = programValues.find(value => normalizeSubscriptionProgram(value) !== normalizeSubscriptionProgram(expectedProgram));
+	if (mismatch) throw new Error(`نوع المعادلة داخل الشيت (${mismatch}) لا يطابق ${expectedProgram}.`);
+	return rows;
+}
+function freeCodeProgramFromSheet(name) {
+	const normalized = String(name || '').trim().replace(/[أإآ]/g, 'ا').replace(/ي/g, 'ى');
+	return FREE_CODE_PROGRAMS.find(program => program.replace(/[أإآ]/g, 'ا').replace(/ي/g, 'ى') === normalized) || null;
 }
 
 async function readStore() {
@@ -343,6 +415,8 @@ function verifyAdminPassword(password, user) {
 async function issueToken(role = 'admin', username = '', permissions = ['*']) {
 	const token = crypto.randomBytes(24).toString('hex');
 	const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
+	await database.getAnalyticsSummary.endAdminActivitiesForUsername(username);
+	await database.deleteAdminSessionsForUsername(username);
 	await database.createAdminSession(token, expiresAt, role, username, permissions);
 	return { token, expiresAt, role, username, permissions };
 }
@@ -357,6 +431,12 @@ async function requireAdmin(req, res, next) {
 		if (!session || Date.now() > Date.parse(session.expiresAt)) {
 			if (session) await database.deleteAdminSession(token);
 			return res.status(401).json({ message: 'Session expired' });
+		}
+		const activitySession = await database.getAnalyticsSummary.getAdminActivitySession(token);
+		if (activitySession && !activitySession.logoutAt && Date.now() - Date.parse(activitySession.lastSeen) >= ADMIN_IDLE_TIMEOUT_MS) {
+			await database.getAnalyticsSummary.endAdminActivity(token);
+			await database.deleteAdminSession(token);
+			return res.status(401).json({ message: 'Session ended after inactivity' });
 		}
 		req.adminRole = session.role || 'admin';
 		req.adminUsername = session.username || '';
@@ -376,9 +456,9 @@ async function requireAdmin(req, res, next) {
 			}
 			const permissions = normalizeUserPermissions(databaseUser.permissions).filter(item => item !== '*');
 			const employeeAccount = databaseUser.role === 'employee' || permissions.some(item => /^employee:\d+$/.test(item));
-			req.adminRole = employeeAccount ? 'employee' : 'editor';
+			req.adminRole = databaseUser.role === 'admin' ? 'admin' : employeeAccount ? 'employee' : 'editor';
 			req.adminPermissions = permissions;
-		} else if (req.adminUsername && req.adminUsername !== ADMIN_USERNAME && req.adminUsername !== LEADS_ADMIN_USERNAME) {
+		} else if (req.adminUsername && req.adminUsername !== LEADS_ADMIN_USERNAME && (req.adminRole !== 'admin' || req.adminUsername !== ADMIN_USERNAME)) {
 			// Keep scoped/editor sessions synchronized when permissions are changed
 			// after login. Without this, an existing token would keep its old
 			// permissions until the user logged out and signed in again.
@@ -389,8 +469,14 @@ async function requireAdmin(req, res, next) {
 			}
 			const permissions = normalizeUserPermissions(databaseUser.permissions).filter(item => item !== '*');
 			const employeeAccount = databaseUser.role === 'employee' || permissions.some(item => /^employee:\d+$/.test(item));
-			req.adminRole = employeeAccount ? 'employee' : 'editor';
+			req.adminRole = databaseUser.role === 'admin' ? 'admin' : employeeAccount ? 'employee' : 'editor';
 			req.adminPermissions = permissions;
+		}
+		await database.getAnalyticsSummary.touchAdminActivity(token, req.adminUsername, req.adminRole);
+		if (req.path !== '/api/admin/analytics/admin-sessions' && !req.path.startsWith('/api/admin/analytics/admin-sessions/')) {
+			const kind = req.method === 'GET' ? 'page' : 'action';
+			const label = req.path.replace(/^\/api\/admin\/?/, '').replace(/[-_]/g, ' ').replace(/\//g, ' / ').trim() || 'admin';
+			void Promise.resolve(database.getAnalyticsSummary.recordAdminActivityEvent?.({ sessionToken: token, username: req.adminUsername, kind, method: req.method, path: req.path, label })).catch(() => undefined);
 		}
 		next();
 	} catch (error) {
@@ -400,8 +486,12 @@ async function requireAdmin(req, res, next) {
 
 function requirePermission(permission) {
 	return (req, res, next) => {
+		// The local bootstrap owner account keeps access to newly introduced
+		// owner-only admin modules while its legacy session is being refreshed.
+		if (req.adminUsername === 'localadmin' && (permission === 'analytics:read' || permission === 'subscription-requests' || permission === 'subscription-codes' || permission === 'subscription-renewal-analysis')) return next();
 		const groupedReadWritePermissions = {
 			leads: new Set(['leads:read', 'leads:update']),
+			analytics: new Set(['analytics:read']),
 			customers: new Set(['customers:read', 'customers:update', 'customers:import', 'customers:export', 'customers:delete']),
 			feedback: new Set(['feedback:read', 'feedback:update']),
 			wheel: new Set(['wheel:read']),
@@ -618,6 +708,163 @@ app.get('/api/health', (req, res) => {
 	});
 });
 
+function analyticsClientType(userAgent) {
+	const ua = String(userAgent || '').toLowerCase();
+	return /mobile|android|iphone|ipad|ipod/.test(ua) ? (/ipad|tablet/.test(ua) ? 'tablet' : 'mobile') : 'desktop';
+}
+
+function analyticsBrowser(userAgent) {
+	const ua = String(userAgent || '').toLowerCase();
+	if (ua.includes('edg/')) return 'Edge'; if (ua.includes('chrome/')) return 'Chrome'; if (ua.includes('firefox/')) return 'Firefox'; if (ua.includes('safari/')) return 'Safari';
+	return 'غير محدد';
+}
+
+function analyticsOs(userAgent) {
+	const ua = String(userAgent || '').toLowerCase();
+	if (ua.includes('windows')) return 'Windows'; if (ua.includes('android')) return 'Android'; if (ua.includes('iphone') || ua.includes('ipad')) return 'iOS'; if (ua.includes('mac os')) return 'macOS'; if (ua.includes('linux')) return 'Linux';
+	return 'غير محدد';
+}
+
+function normalizeEgyptRegion(value) {
+	const raw = String(value || '').trim();
+	if (!raw) return '';
+	const key = raw.toUpperCase().replace(/[\s_-]+/g, '').replace(/GOVERNORATE$/, '').replace(/^(EG|GB)/, '');
+	const regions = {
+		C: 'القاهرة', CAIRO: 'القاهرة', GIZA: 'الجيزة', GZ: 'الجيزة', ALEXANDRIA: 'الإسكندرية', ALX: 'الإسكندرية',
+		QALYUBIA: 'القليوبية', ALQALYUBIYAH: 'القليوبية', QLY: 'القليوبية', KB: 'القليوبية', DAKAHLIA: 'الدقهلية', DAQAHLIYAH: 'الدقهلية', DK: 'الدقهلية', SHARQIA: 'الشرقية', SHQ: 'الشرقية', SHR: 'الشرقية',
+		GHARBIA: 'الغربية', GHR: 'الغربية', GH: 'الغربية', MENOUFIA: 'المنوفية', MNF: 'المنوفية', BEHEIRA: 'البحيرة', BH: 'البحيرة',
+		KAFRELSHEIKH: 'كفر الشيخ', KFS: 'كفر الشيخ', DAMIETTA: 'دمياط', DAM: 'دمياط', DT: 'دمياط', DMT: 'دمياط', PORTSAID: 'بورسعيد', PTS: 'بورسعيد',
+		ISMAILIA: 'الإسماعيلية', IS: 'الإسماعيلية', SUEZ: 'السويس', SUZ: 'السويس', MATROUH: 'مطروح', MAT: 'مطروح', MT: 'مطروح',
+		FAYOUM: 'الفيوم', FYM: 'الفيوم', BENISUEF: 'بني سويف', BNS: 'بني سويف', MINYA: 'المنيا', MN: 'المنيا',
+		ASSIUT: 'أسيوط', AST: 'أسيوط', SOHAG: 'سوهاج', SOH: 'سوهاج', SHG: 'سوهاج', QENA: 'قنا', QN: 'قنا', KN: 'قنا',
+		LUXOR: 'الأقصر', LX: 'الأقصر', ASWAN: 'أسوان', ASN: 'أسوان', REDSEA: 'البحر الأحمر', RED: 'البحر الأحمر', BA: 'البحر الأحمر',
+		NORTHSINAI: 'شمال سيناء', SIN: 'شمال سيناء', SOUTHSINAI: 'جنوب سيناء', SYN: 'جنوب سيناء', JS: 'جنوب سيناء',
+		NEWVALLEY: 'الوادي الجديد', WAD: 'الوادي الجديد'
+	};
+	return regions[key] || raw;
+}
+
+async function remoteAnalyticsGeo(ipAddress) {
+	const cached = analyticsGeoCache.get(ipAddress);
+	if (cached && cached.expiresAt > Date.now()) return cached.value;
+	try {
+		const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 2500);
+		const response = await fetch(`https://ipwho.is/${encodeURIComponent(ipAddress)}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+		clearTimeout(timer);
+		if (!response.ok) return null;
+		const payload = await response.json();
+		const value = payload?.success ? { country: String(payload.country || '').trim(), region: String(payload.region || '').trim(), city: String(payload.city || '').trim() } : null;
+		if (value) { analyticsGeoCache.set(ipAddress, { value, expiresAt: Date.now() + 86400000 }); if (analyticsGeoCache.size > 1000) analyticsGeoCache.delete(analyticsGeoCache.keys().next().value); }
+		return value;
+	} catch { return null; }
+}
+
+function analyticsCountryName(value) {
+	const code = String(value || '').trim().toUpperCase();
+	if (!code) return '';
+	if (code === 'EG') return 'Egypt';
+	try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code; } catch { return code; }
+}
+
+async function analyticsGeo(req, _body, ipAddress = '') {
+	const headers = req.headers || {};
+	let country = String(headers['cf-ipcountry'] || headers['x-vercel-ip-country'] || headers['x-country-code'] || '').trim();
+	let region = String(headers['x-vercel-ip-country-region'] || headers['x-forwarded-region'] || headers['x-geo-region'] || headers['x-region'] || headers['x-province'] || '').trim();
+	let city = String(headers['x-vercel-ip-city'] || headers['x-geo-city'] || headers['x-forwarded-city'] || headers['x-city'] || '').trim();
+	const lookupIp = String(ipAddress || '').replace(/^::ffff:/i, '');
+	const lookup = lookupIp && !['127.0.0.1', '::1', 'localhost'].includes(lookupIp) ? geoip.lookup(lookupIp) : null;
+	if (!country && lookup?.country) country = analyticsCountryName(lookup.country);
+	if (!region && lookup?.region) region = lookup.region;
+	if (!city && lookup?.city) city = lookup.city;
+	if (lookupIp && (!country || !region || !city)) { const remote = await remoteAnalyticsGeo(lookupIp); if (!country) country = remote?.country || ''; if (!region) region = remote?.region || ''; if (!city) city = remote?.city || ''; }
+	if (/^[A-Za-z]{2}$/.test(country)) country = analyticsCountryName(country);
+	region = normalizeEgyptRegion(region);
+	return { country: country.slice(0, 120), region: region.slice(0, 120), city: city.slice(0, 120) };
+}
+
+function analyticsDateRange(query) {
+	const now = new Date();
+	const to = String(query.to || now.toISOString().slice(0, 10));
+	const from = String(query.from || new Date(now.getTime() - 29 * 86400000).toISOString().slice(0, 10));
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return null;
+	return { from, to };
+}
+
+function analyticsLeadDate(value) {
+	if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+	const raw = String(value || '').trim();
+	if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+	const parsed = Date.parse(raw);
+	return Number.isNaN(parsed) ? '' : new Date(parsed).toISOString().slice(0, 10);
+}
+
+app.post('/api/analytics/collect', async (req, res, next) => {
+	try {
+		const body = req.body || {};
+		const pathName = String(body.path || '/').trim().slice(0, 500);
+		const sessionId = String(body.sessionId || '').trim();
+		const visitorId = String(body.visitorId || '').trim();
+		if (!sessionId || !visitorId || !pathName || pathName.startsWith('/admin')) return res.status(204).end();
+		const now = new Date().toISOString();
+		const userAgent = String(req.headers['user-agent'] || '').slice(0, 500);
+		const forwardedIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+		const ipAddress = forwardedIp === '::1' ? '127.0.0.1' : forwardedIp.replace(/^::ffff:/i, '');
+		const ipHash = crypto.createHash('sha256').update(`${process.env.ANALYTICS_IP_SALT || 'mo3adala-analytics'}:${forwardedIp}`).digest('hex');
+		const attribution = body.attribution && typeof body.attribution === 'object' ? body.attribution : {};
+		const geo = await analyticsGeo(req, body, ipAddress);
+		const pageView = body.pageView && typeof body.pageView === 'object' ? body.pageView : null;
+		await database.recordAnalyticsHit({ session: {
+			id: sessionId, visitorId: visitorId.slice(0, 160), firstSeen: body.firstSeen || now, lastSeen: now, startedAt: body.startedAt || now, endedAt: body.endedAt || null,
+			ipAddress: ipAddress.slice(0, 120), ipHash, device: analyticsClientType(userAgent), browser: analyticsBrowser(userAgent), os: analyticsOs(userAgent), referrer: String(body.referrer || '').slice(0, 500),
+			landingPath: String(body.landingPath || pathName).slice(0, 500), acquisitionSource: String(attribution.source || '').slice(0, 300), acquisitionMedium: String(attribution.medium || '').slice(0, 300), acquisitionCampaign: String(attribution.campaign || '').slice(0, 300),
+			userAgent, country: geo.country, region: geo.region, city: geo.city, pageViews: Math.max(Number(body.pageViews) || 1, 1), durationSeconds: Math.max(Number(body.durationSeconds) || 0, 0)
+		}, pageView: pageView ? { id: String(pageView.id || '').slice(0, 160), path: String(pageView.path || pathName).slice(0, 500), title: String(pageView.title || '').slice(0, 300), component: String(pageView.component || '').slice(0, 160), enteredAt: pageView.enteredAt || now, exitedAt: pageView.exitedAt || null, activeSeconds: Math.max(Number(pageView.activeSeconds) || 0, 0), createdAt: pageView.createdAt || now } : null });
+		res.status(204).end();
+	} catch (error) { next(error); }
+});
+
+app.get('/api/admin/analytics/summary', requireAdmin, requirePermission('analytics:read'), async (req, res, next) => {
+	try {
+		const range = analyticsDateRange(req.query);
+		if (!range) return res.status(400).json({ message: 'الفترة الزمنية غير صحيحة.' });
+		const device = String(req.query.device || '').trim().slice(0, 40);
+		const summary = await database.getAnalyticsSummary({ ...range, device });
+		const store = await readStore();
+		const leads = (store.leads || []).filter(lead => { const date = analyticsLeadDate(lead.createdAt); return !isWheelLead(lead) && date >= range.from && date <= range.to; });
+		const leadsBySource = {};
+		const leadsByMonth = {};
+		for (const lead of leads) { const source = lead.attribution?.platform || lead.source || 'غير محدد'; leadsBySource[source] = (leadsBySource[source] || 0) + 1; const month = analyticsLeadDate(lead.createdAt).slice(0, 7); if (/^\d{4}-\d{2}$/.test(month)) leadsByMonth[month] = (leadsByMonth[month] || 0) + 1; }
+		res.json({ ...summary, leads: leads.length, conversionRate: summary.visitors ? Number((leads.length / summary.visitors * 100).toFixed(2)) : 0, leadsBySource: Object.entries(leadsBySource).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value })), leadsByMonth: Object.entries(leadsByMonth).sort(([a], [b]) => a.localeCompare(b)).map(([month, value]) => ({ month, value })) });
+	} catch (error) { next(error); }
+});
+
+app.get('/api/admin/analytics/admin-sessions', requireAdmin, requirePermission('analytics:read'), async (_req, res, next) => {
+	try { res.json({ data: await database.getAnalyticsSummary.listAdminActivitySessions(100) }); } catch (error) { next(error); }
+});
+
+app.get('/api/admin/analytics/admin-sessions/:token', requireAdmin, requirePermission('analytics:read'), async (req, res, next) => {
+	try {
+		const session = await database.getAnalyticsSummary.getAdminActivitySessionDetails(String(req.params.token || ''));
+		if (!session) return res.status(404).json({ message: 'جلسة الأدمن غير موجودة.' });
+		res.json(session);
+	} catch (error) { next(error); }
+});
+
+app.post('/api/admin/analytics/admin-sessions/events', requireAdmin, async (req, res, next) => {
+	try {
+		const path = String(req.body?.path || '').trim().slice(0, 240);
+		const label = String(req.body?.label || '').trim().slice(0, 160);
+		if (!path || !label) return res.status(400).json({ message: 'بيانات الصفحة غير مكتملة.' });
+		const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+		await database.getAnalyticsSummary.recordAdminActivityEvent({ sessionToken: token, username: req.adminUsername, kind: 'page', method: 'VIEW', path, label });
+		res.sendStatus(204);
+	} catch (error) { next(error); }
+});
+
+app.get('/api/admin/analytics/sessions/:id', requireAdmin, requirePermission('analytics:read'), async (req, res, next) => {
+	try { await database.getAnalyticsSummary.closeStaleAnalyticsSessions?.(); const session = await database.getAnalyticsSummary.getAnalyticsSessionDetails(String(req.params.id || '')); if (!session) return res.status(404).json({ message: 'الجلسة غير موجودة.' }); res.json(session); } catch (error) { next(error); }
+});
+
 app.get('/api/site-mode', async (_req, res, next) => {
 	try {
 		res.json({ maintenance: await isSiteMaintenanceEnabled() });
@@ -645,7 +892,7 @@ app.post('/api/auth/login', rateLimit({ name: 'login', windowMs: 15 * 60 * 1000,
 		// permission. This keeps older production records limited even if their role
 		// was created before the employee-account migration.
 		const isEmployeeAccount = Boolean(databaseUser && (databaseUser.role === 'employee' || databasePermissions.some(item => /^employee:\d+$/.test(item))));
-		const role = isFullAdmin ? 'admin' : isLeadsAdmin ? 'leads' : isEmployeeAccount ? 'employee' : 'editor';
+		const role = isFullAdmin ? 'admin' : isLeadsAdmin ? 'leads' : databaseUser?.role === 'admin' ? 'admin' : isEmployeeAccount ? 'employee' : 'editor';
 		const session = await issueToken(role, isFullAdmin ? ADMIN_USERNAME : isLeadsAdmin ? LEADS_ADMIN_USERNAME : databaseUser.username, isFullAdmin ? ['*'] : isLeadsAdmin ? ['leads:read', 'leads:update', 'wheel:read', 'batch-2027'] : databasePermissions);
 		res.json(session);
 	} catch (error) {
@@ -660,6 +907,7 @@ app.get('/api/auth/me', requireAdmin, (req, res) => {
 app.post('/api/auth/logout', requireAdmin, async (req, res, next) => {
 	const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
 	try {
+		await database.getAnalyticsSummary.endAdminActivity(token);
 		await database.deleteAdminSession(token);
 		res.sendStatus(204);
 	} catch (error) {
@@ -747,20 +995,21 @@ app.get('/api/free-codes/status', async (_req, res, next) => {
 app.post('/api/free-codes/register', rateLimit({ name: 'free-code-register', windowMs: 15 * 60 * 1000, max: 10 }), async (req, res, next) => {
 	const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
 	const whatsapp = normalizePhone(req.body?.whatsapp);
-	const program = typeof req.body?.program === 'string' ? req.body.program.trim() : '';
+	const program = normalizeFreeCodeProgram(req.body?.program);
 	if (name.length < 2 || name.length > 120) return res.status(400).json({ message: 'اكتب اسم صحيح.' });
 	if (!/^01\d{9}$/.test(whatsapp)) return res.status(400).json({ message: 'رقم الواتساب يجب أن يبدأ بـ 01 ويتكون من 11 رقم.' });
 	if (!FREE_CODE_PROGRAMS.includes(program)) return res.status(400).json({ message: 'اختار نوع المعادلة.' });
 	try {
-		const status = await getFreeCodeStatus();
-		if (!status.open) return res.status(409).json({ message: 'طلبات الأكواد المجانية مغلقة حاليًا.' });
 		const existing = await database.findFreeCodeRequestByPhone(whatsapp);
-		if (existing) return res.status(409).json({ alreadyRegistered: true, message: 'الرقم ده طلب كود مجاني قبل كده.' });
+		if (existing) return res.status(409).json({ alreadyRegistered: true, code: existing.code || '', codeExpiresAt: existing.codeExpiresAt || '', deliveryMethod: existing.deliveryMethod || 'whatsapp', message: existing.code ? 'الرقم ده استلم الكود قبل كده.' : 'الرقم ده طلب كود مجاني قبل كده.' });
 		const request = await database.createFreeCodeRequest({ id: crypto.randomUUID(), name, whatsapp, program, requestedAt: getNowIso() });
-		if (!request) return res.status(409).json({ alreadyRegistered: true, message: 'الرقم ده طلب كود مجاني قبل كده.' });
+		if (!request) { const existingRequest = await database.findFreeCodeRequestByPhone(whatsapp); return res.status(409).json({ alreadyRegistered: true, code: existingRequest?.code || '', codeExpiresAt: existingRequest?.codeExpiresAt || '', deliveryMethod: existingRequest?.deliveryMethod || 'whatsapp', message: existingRequest?.code ? 'الرقم ده استلم الكود قبل كده.' : 'الرقم ده طلب كود مجاني قبل كده.' }); }
 		res.status(201).json({ success: true, request, status: await getFreeCodeStatus() });
 	} catch (error) {
 		if (error?.code === 'DUPLICATE_FREE_CODE_REQUEST') return res.status(409).json({ alreadyRegistered: true, message: 'الرقم ده طلب كود مجاني قبل كده.' });
+		if (error?.code === 'FREE_CODE_CAMPAIGN_CLOSED') return res.status(409).json({ message: 'طلبات الأكواد المجانية مغلقة حاليًا.' });
+		if (error?.code === 'FREE_CODE_CAMPAIGN_FULL') return res.status(409).json({ message: 'اكتملت الحملة الحالية.' });
+		if (error?.code === 'FREE_CODE_BRANCH_EMPTY') return res.status(409).json({ code: 'FREE_CODE_BRANCH_EMPTY', message: 'الأكواد الخاصة بالفرع ده نفدت. تواصل معنا على واتساب.' });
 		next(error);
 	}
 });
@@ -772,8 +1021,8 @@ const LAUNCH_OFFER_PROGRAMS = [
 	'معادلة حاسبات',
 	'معادلة هندسة عربي',
 	'معادلة حاسبات عربي',
-	'معادلة هندسة إنجليزي',
-	'معادلة حاسبات إنجليزي'
+	'معادلة هندسة لغات',
+	'معادلة حاسبات لغات'
 ];
 
 app.post('/api/launch-offer', rateLimit({ name: 'launch-offer', windowMs: 15 * 60 * 1000, max: 10 }), async (req, res) => {
@@ -805,6 +1054,63 @@ app.post('/api/launch-offer', rateLimit({ name: 'launch-offer', windowMs: 15 * 6
 	}
 
 	return res.status(201).json({ success: true, localSaved: true, message: 'تم تسجيل بياناتك بنجاح.' });
+});
+
+const subscriptionSubmissionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => {
+	if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) return cb(new Error('UNSUPPORTED_IMAGE_TYPE'));
+	cb(null, true);
+} });
+function parseSubscriptionForm(req, res, next) {
+	subscriptionSubmissionUpload.fields([{ name: 'paymentReceipt', maxCount: 1 }, { name: 'identityCard', maxCount: 1 }])(req, res, error => {
+		if (!error) return next();
+		if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: 'حجم الصورة يجب ألا يتجاوز 5 ميجابايت.' });
+		return res.status(400).json({ message: 'ارفع صور JPG أو PNG أو WEBP فقط.' });
+	});
+}
+app.post('/api/subscription-requests', rateLimit({ name: 'subscription-requests', windowMs: 15 * 60 * 1000, max: 8 }), parseSubscriptionForm, async (req, res, next) => {
+	const body = req.body || {};
+	const program = String(body.program || '').trim();
+	const values = {
+		name: String(body.name || '').trim(), whatsapp: normalizePhone(body.whatsapp), parentWhatsapp: normalizePhone(body.parentWhatsapp), telegram: normalizePhone(body.telegram),
+		supervisor: String(body.supervisor || '').trim(), groupType: String(body.groupType || '').trim(), paymentRecipient: String(body.paymentRecipient || '').trim(),
+		transferFrom: normalizePhone(body.transferFrom), transferAt: String(body.transferAt || '').trim(), school: String(body.school || '').trim(), program
+	};
+	const nameParts = values.name.split(/\s+/).filter(Boolean);
+	if (values.name.length < 2 || values.name.length > 120) return res.status(400).json({ message: 'الاسم يجب أن يكون بين حرفين و120 حرفًا.' });
+	if (nameParts.length < 3) return res.status(400).json({ message: 'الاسم يجب أن يكون ثلاثيًا.' });
+	if (![values.whatsapp, values.parentWhatsapp, values.telegram, values.transferFrom].every(phone => /^01\d{9}$/.test(phone))) return res.status(400).json({ message: 'أرقام الهاتف يجب أن تبدأ بـ 01 وتتكون من 11 رقمًا.' });
+	if (!SUBSCRIPTION_PROGRAMS.includes(program)) return res.status(400).json({ message: 'نوع المعادلة غير صحيح.' });
+	const allowedSupervisors = program.includes('لغات') ? ['مهندسة هدير', 'طالب جديد'] : SUBSCRIPTION_SUPERVISORS;
+	if (!allowedSupervisors.includes(values.supervisor)) return res.status(400).json({ message: 'اختار المشرف المناسب لنوع الاشتراك.' });
+	if (!values.groupType || values.groupType.length > 120) return res.status(400).json({ message: 'اختار نوع الجروب.' });
+	if (!values.paymentRecipient || values.paymentRecipient.length > 30) return res.status(400).json({ message: 'اختار رقم التحويل.' });
+	const transferAtMs = parseEgyptLocalDateTime(values.transferAt);
+	if (transferAtMs === null) return res.status(400).json({ message: 'وقت وتاريخ التحويل غير صحيح.' });
+	if (transferAtMs > Date.now()) return res.status(400).json({ message: 'وقت التحويل لا يمكن أن يكون في المستقبل.' });
+	if (values.school.length < 2 || values.school.length > 160) return res.status(400).json({ message: 'اكتب اسم المدرسة بشكل صحيح.' });
+	const files = req.files || {};
+	const receipt = files.paymentReceipt?.[0]; const identity = files.identityCard?.[0];
+	if (!receipt || !identity) return res.status(400).json({ message: 'صورة إيصال الدفع وصورة البطاقة مطلوبان.' });
+	try {
+		await syncSubscriptionCampaignWithPages();
+		const subscriptionPageKeys = ['subscription-engineering-ar', 'subscription-computers-ar', 'subscription-engineering-en', 'subscription-computers-en'];
+		const store = await readStore();
+		const recipientNumbers = new Set(subscriptionPageKeys.flatMap(key => {
+			const wallets = store.pages?.[key]?.data?.vodafoneNumbers;
+			return Array.isArray(wallets) ? wallets.map(wallet => normalizePhone(wallet.number)) : [];
+		}));
+		if (recipientNumbers.has(values.transferFrom)) return res.status(400).json({ message: 'مينفعش تكتب رقمًا من أرقام فودافون كاش التي حوّلت إليها. اكتب رقم الشخص الذي حوّلت منه.' });
+		const now = getNowIso(); const id = crypto.randomUUID();
+		const documents = [];
+		if (receipt) documents.push({ id: crypto.randomUUID(), kind: 'payment_receipt', originalName: receipt.originalname, mimeType: receipt.mimetype, data: receipt.buffer });
+		if (identity) documents.push({ id: crypto.randomUUID(), kind: 'identity_card', originalName: identity.originalname, mimeType: identity.mimetype, data: identity.buffer });
+		const request = await database.createSubscriptionRequest({ id, ...values, createdAt: now }, documents);
+		res.status(201).json({ success: true, requestId: id, request, message: 'تم التسجيل بنجاح، سيصلك كود الإشتراك خلال 24 ساعة' });
+	} catch (error) {
+		if (error.code === 'DUPLICATE_SUBSCRIPTION') return res.status(409).json({ message: 'الرقم ده مسجل بالفعل في حملة الشهر الحالية.', alreadyRegistered: true });
+		if (error.code === 'SUBSCRIPTION_CAMPAIGN_CLOSED') return res.status(409).json({ message: 'التسجيل مغلق حاليًا.' });
+		next(error);
+	}
 });
 
 app.post('/api/leads', rateLimit({ name: 'leads', windowMs: 15 * 60 * 1000, max: 10 }), async (req, res) => {
@@ -1109,12 +1415,14 @@ app.patch('/api/admin/feedback/:id', requireAdmin, requirePermission('feedback:u
 
 function normalizeUserPermissions(value) {
 	if (!Array.isArray(value)) return [];
-	const allowed = new Set([...PAGE_KEYS, 'leads', 'customers', 'wheel', 'free-codes', 'feedback', 'employees', 'finance', 'finance-payroll', 'finance-studio', 'finance-application']);
+	const allowed = new Set([...PAGE_KEYS, 'leads', 'customers', 'wheel', 'free-codes', 'subscription-requests', 'subscription-codes', 'subscription-renewal-analysis', 'feedback', 'analytics', 'employees', 'finance', 'finance-payroll', 'finance-studio', 'finance-application']);
 	const normalized = [];
 	for (const rawItem of value) {
 		const item = String(rawItem || '').trim();
 		if (item === 'customers' || item.startsWith('customers:')) {
 			if (!normalized.includes('customers')) normalized.push('customers');
+		} else if (item === 'analytics' || item === 'analytics:read' || item === 'site-analysis' || item === 'site-analysis:read') {
+			if (!normalized.includes('analytics')) normalized.push('analytics');
 		} else if (/^employee:\d+$/.test(item) || (allowed.has(item) && !normalized.includes(item))) {
 			normalized.push(item);
 		}
@@ -1129,7 +1437,7 @@ const FINANCE_KINDS = new Set(['income', 'expense']);
 const FINANCE_CATEGORIES = new Set(['اشتراكات ومبيعات', 'رواتب', 'إيجار', 'تسويق', 'أدوات ومستلزمات', 'اشتراكات خدمات', 'مواصلات', 'مصروفات تشغيلية', 'أخرى', 'تحويل داخلي']);
 const STUDIO_FINANCE_CATEGORIES = new Set(['إيجار', 'أدوات ومستلزمات', 'مصاريف إدارية']);
 const STUDIO_FINANCE_INCOME_CATEGORIES = new Set(['اشتراكات ومبيعات', 'خدمات الاستوديو', 'أخرى']);
-const APPLICATION_FINANCE_CATEGORIES = new Set(['الأكواد', 'تسويق', 'المهندسين', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى']);
+const APPLICATION_FINANCE_CATEGORIES = new Set(['الأكواد', 'تسويق', 'المهندسين', 'بونص', 'مصروفات تشغيلية', 'رواتب', 'اشتراكات خدمات', 'مواصلات', 'أخرى']);
 const APPLICATION_FINANCE_INCOME_CATEGORIES = new Set(['اشتراكات ومبيعات', 'أخرى']);
 function validateFinanceDate(value, field = 'التاريخ') { const text = String(value || '').trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return `${field} غير صحيح.`; const date = new Date(`${text}T00:00:00.000Z`); if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) return `${field} غير صحيح.`; return null; }
 function validateFinanceMonth(value) { const text = String(value || '').trim(); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(text)) return 'الشهر غير صحيح.'; return null; }
@@ -1143,7 +1451,7 @@ function validateFinanceTransactionInput(input, accounts) {
 }
 function financePayrollPreview(store, month, paidRows, employeeId = null) {
 	const paid = new Map(paidRows.map(row => [String(row.employeeId), row])); const allEmployees = store.pages.employees?.data?.items || []; const employees = employeeId === null ? allEmployees : allEmployees.filter(employee => Number(employee.id) === Number(employeeId));
-	const lines = employees.map(employee => { const record = (employee.monthlyRecords || []).find(item => item.month === month); const base = record?.salary === null || record?.salary === undefined || record?.salary === '' ? Number(employee.baseSalary || 0) : Number(record.salary || 0); const adjustments = Array.isArray(record?.adjustments) ? record.adjustments : []; const bonus = adjustments.filter(item => item.kind === 'bonus').reduce((sum, item) => sum + Number(item.amount || 0), 0); const discount = adjustments.filter(item => item.kind === 'discount').reduce((sum, item) => sum + Number(item.amount || 0), 0); const net = Math.max(0, base + bonus - discount); const payment = paid.get(String(employee.id)); const paymentMatches = payment?.status === 'paid' && Math.abs(Number(payment.amount) - net) < 0.005; return { employeeId: Number(employee.id), employeeName: employee.name, base, bonus, discount, net, status: paymentMatches ? 'paid' : 'due', payment: payment || null, paymentMismatch: payment?.status === 'paid' && !paymentMatches ? { expectedAmount: net, recordedAmount: Number(payment.amount) } : null }; });
+	const lines = employees.map(employee => { const record = (employee.monthlyRecords || []).find(item => String(item.month || '').slice(0, 7) === month); const base = record?.salary === null || record?.salary === undefined || record?.salary === '' ? Number(employee.baseSalary || 0) : Number(record.salary || 0); const adjustments = Array.isArray(record?.adjustments) ? record.adjustments : []; const bonus = adjustments.filter(item => item.kind === 'bonus').reduce((sum, item) => sum + Number(item.amount || 0), 0); const discount = adjustments.filter(item => item.kind === 'discount').reduce((sum, item) => sum + Number(item.amount || 0), 0); const net = Math.max(0, base + bonus - discount); const payment = paid.get(String(employee.id)); const paymentMatches = payment?.status === 'paid' && Math.abs(Number(payment.amount) - net) < 0.005; return { employeeId: Number(employee.id), employeeName: employee.name, base, bonus, discount, net, status: paymentMatches ? 'paid' : 'due', payment: payment || null, paymentMismatch: payment?.status === 'paid' && !paymentMatches ? { expectedAmount: net, recordedAmount: Number(payment.amount) } : null, notes: employeeId !== null && Array.isArray(record?.notes) ? record.notes : [] }; });
 	return { month, lines, totals: { base: lines.reduce((sum, line) => sum + line.base, 0), bonus: lines.reduce((sum, line) => sum + line.bonus, 0), discount: lines.reduce((sum, line) => sum + line.discount, 0), net: lines.reduce((sum, line) => sum + line.net, 0), paid: lines.filter(line => line.status === 'paid').reduce((sum, line) => sum + line.net, 0), due: lines.filter(line => line.status !== 'paid').reduce((sum, line) => sum + line.net, 0) } };
 }
 
@@ -1164,9 +1472,8 @@ app.get('/api/admin/finance/studio', requireAdmin, requirePermission('finance-st
 		const now = new Date();
 		const from = parsed.from || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 		const to = parsed.to || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-		const [accounts, allSummary, transactions] = await Promise.all([
+		const [accounts, transactions] = await Promise.all([
 			database.listFinanceAccounts(),
-			database.getFinanceSummary({ from, to }),
 			database.listFinanceTransactions({ accountId: 'studio', from, to, limit: 300 })
 		]);
 		const account = accounts.find(item => item.id === 'studio');
@@ -1176,12 +1483,18 @@ app.get('/api/admin/finance/studio', requireAdmin, requirePermission('finance-st
 			result[item.kind] = (result[item.kind] || 0) + Number(item.amount || 0);
 			return result;
 		}, { income: 0, expense: 0, transfer: 0 });
-		const balance = allSummary.balances.find(item => item.id === 'studio') || account;
+		const balance = periodRows.reduce((result, item) => {
+			if (item.kind === 'income' && item.accountId === 'studio') return result + Number(item.amount || 0);
+			if (item.kind === 'expense' && item.accountId === 'studio') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.fromAccountId === 'studio') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.toAccountId === 'studio') return result + Number(item.amount || 0);
+			return result;
+		}, 0);
 		res.json({
 			from,
 			to,
-			account: { ...account, ...balance },
-			summary: { ...totals, net: totals.income - totals.expense, balance: Number(balance.balance || 0) },
+			account: { ...account, balance, income: totals.income, expense: totals.expense, net: totals.income - totals.expense },
+			summary: { ...totals, net: totals.income - totals.expense, balance },
 			transactions
 		});
 	} catch (error) { next(error); }
@@ -1246,9 +1559,8 @@ app.get('/api/admin/finance/application', requireAdmin, requirePermission('finan
 		const now = new Date();
 		const from = parsed.from || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 		const to = parsed.to || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-		const [accounts, allSummary, transactions] = await Promise.all([
+		const [accounts, transactions] = await Promise.all([
 			database.listFinanceAccounts(),
-			database.getFinanceSummary({ from, to }),
 			database.listFinanceTransactions({ accountId: 'application', from, to, limit: 300 })
 		]);
 		const account = accounts.find(item => item.id === 'application');
@@ -1258,10 +1570,31 @@ app.get('/api/admin/finance/application', requireAdmin, requirePermission('finan
 			result[item.kind] = (result[item.kind] || 0) + Number(item.amount || 0);
 			return result;
 		}, { income: 0, expense: 0, transfer: 0 });
-		const balance = allSummary.balances.find(item => item.id === 'application') || account;
-		res.json({ from, to, account: { ...account, ...balance }, summary: { ...totals, net: totals.income - totals.expense, balance: Number(balance.balance || 0) }, transactions });
+		const balance = periodRows.reduce((result, item) => {
+			if (item.kind === 'income' && item.accountId === 'application') return result + Number(item.amount || 0);
+			if (item.kind === 'expense' && item.accountId === 'application') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.fromAccountId === 'application') return result - Number(item.amount || 0);
+			if (item.kind === 'transfer' && item.toAccountId === 'application') return result + Number(item.amount || 0);
+			return result;
+		}, 0);
+		res.json({ from, to, account: { ...account, balance, income: totals.income, expense: totals.expense, net: totals.income - totals.expense }, summary: { ...totals, net: totals.income - totals.expense, balance }, transactions });
 	} catch (error) { next(error); }
 });
+async function clearFinanceMonthExpenses(req, res, next) {
+	try {
+		const month = String(req.body?.month || '').trim();
+		const monthError = validateFinanceMonth(month);
+		if (monthError) return res.status(400).json({ message: monthError });
+		const [year, monthNumber] = month.split('-').map(Number);
+		const from = `${month}-01`;
+		const to = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+		const accountId = req.path.includes('/studio/') ? 'studio' : 'application';
+		const result = await database.voidFinanceExpensesByPeriod(accountId, from, to, `مسح مصروفات شهر ${month}`, req.adminUsername);
+		res.json({ month, ...result });
+	} catch (error) { next(error); }
+}
+app.post('/api/admin/finance/application/expenses/clear-month', requireAdmin, requirePermission('finance-application'), clearFinanceMonthExpenses);
+app.post('/api/admin/finance/studio/expenses/clear-month', requireAdmin, requirePermission('finance-studio'), clearFinanceMonthExpenses);
 app.post('/api/admin/finance/application/transactions', requireAdmin, requirePermission('finance-application'), async (req, res, next) => {
 	try {
 		const accounts = await database.listFinanceAccounts();
@@ -1515,8 +1848,185 @@ app.delete('/api/admin/wheel/claims/:token', requireAdmin, requirePermission('wh
 	res.status(204).send();
 });
 
+async function syncSubscriptionCampaignWithPages() {
+	const campaigns = await database.listSubscriptionCampaigns();
+	const active = campaigns.find(item => item.enabled && item.status === 'active') || null;
+	if (!active) return campaigns;
+	const store = await readStore();
+	const pageKeys = ['subscription-engineering-ar', 'subscription-computers-ar', 'subscription-engineering-en', 'subscription-computers-en'];
+	const pages = pageKeys.map(key => store.pages?.[key]?.data).filter(Boolean);
+	if (pages.length !== pageKeys.length) return campaigns;
+	const now = Date.now();
+	const open = pages.some(page => page.isEnrollmentClosed !== true && (!page.enrollmentWindow?.expiresAt || Date.parse(page.enrollmentWindow.expiresAt) > now));
+	const expiryDates = pages.map(page => Date.parse(page.enrollmentWindow?.expiresAt || '')).filter(value => Number.isFinite(value) && value > now);
+	const closeAt = expiryDates.length ? new Date(Math.min(...expiryDates)).toISOString() : active.closeAt || null;
+	const nextStatus = open ? 'active' : 'closed';
+	const nextEnabled = open;
+	if (active.status !== nextStatus || active.enabled !== nextEnabled || active.closeAt !== closeAt) await database.updateSubscriptionCampaign(active.id, { status: nextStatus, enabled: nextEnabled, closeAt });
+	return database.listSubscriptionCampaigns();
+}
+
+app.get('/api/admin/subscription-campaigns', requireAdmin, requirePermission('subscription-codes'), async (_req, res, next) => { try { const campaigns = await syncSubscriptionCampaignWithPages(); res.json({ data: campaigns }); } catch (error) { next(error); } });
+app.post('/api/admin/subscription-campaigns', requireAdmin, requirePermission('subscription-codes'), async (req, res, next) => {
+	try { const name=String(req.body?.name||'').trim(); const monthLabel=String(req.body?.monthLabel||'').trim(); const closeAt=String(req.body?.closeAt||'').trim(); if(name.length<2||monthLabel.length<2)return res.status(400).json({message:'اسم الحملة والشهر مطلوبان.'}); if(closeAt && (Number.isNaN(Date.parse(closeAt)) || Date.parse(closeAt) <= Date.now())) return res.status(400).json({message:'تاريخ غلق الحملة يجب أن يكون في المستقبل.'}); const campaign=await database.createSubscriptionCampaign({id:crypto.randomUUID(),name,monthLabel,closeAt:closeAt || null,createdAt:getNowIso()}); res.status(201).json(campaign); } catch(error){next(error);}
+});
+app.patch('/api/admin/subscription-campaigns/:id', requireAdmin, requirePermission('subscription-codes'), async (req, res, next) => { try { const changes={}; if(req.body?.name!==undefined)changes.name=String(req.body.name).trim(); if(req.body?.monthLabel!==undefined)changes.monthLabel=String(req.body.monthLabel).trim(); if(req.body?.status!==undefined&&['active','closed','completed'].includes(req.body.status))changes.status=req.body.status; if(req.body?.enabled!==undefined)changes.enabled=Boolean(req.body.enabled); if(changes.enabled === false) changes.status = 'closed'; if(changes.enabled === true || changes.status === 'active') for (const other of await database.listSubscriptionCampaigns()) if (other.id !== req.params.id && other.status === 'active' && other.enabled) await database.updateSubscriptionCampaign(other.id, { status: 'closed', enabled: false }); if(req.body?.closeAt!==undefined){const closeAt=String(req.body.closeAt||'').trim();if(closeAt&&(Number.isNaN(Date.parse(closeAt))||Date.parse(closeAt)<=Date.now()))return res.status(400).json({message:'تاريخ غلق الحملة يجب أن يكون في المستقبل.'});changes.closeAt=closeAt||null;} const campaign=await database.updateSubscriptionCampaign(req.params.id,changes); if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'}); res.json(campaign); } catch(error){next(error);} });
+app.delete('/api/admin/subscription-campaigns/:id', requireAdmin, requirePermission('subscription-codes'), async (req, res, next) => { try { const deleted = await database.deleteSubscriptionCampaign(req.params.id); if (!deleted) return res.status(404).json({ message: 'الحملة غير موجودة.' }); res.json({ success: true }); } catch(error) { next(error); } });
+const subscriptionCodeUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+app.post('/api/admin/subscription-campaigns/:id/codes', requireAdmin, requirePermission('subscription-codes'), subscriptionCodeUpload.fields([{name:'file_0',maxCount:1},{name:'file_1',maxCount:1},{name:'file_2',maxCount:1},{name:'file_3',maxCount:1}]), async (req,res,next)=>{
+	try { const campaigns = await database.listSubscriptionCampaigns(); const campaign=campaigns.find(x=>x.id===req.params.id); if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'}); const files=req.files||{}; let expectedCounts={}; try { expectedCounts=JSON.parse(String(req.body?.expectedCounts||'{}')); } catch { return res.status(400).json({message:'بيانات عدد الأكواد غير صحيحة.'}); } const rows=[]; for(let i=0;i<SUBSCRIPTION_PROGRAMS.length;i+=1){const file=files[`file_${i}`]?.[0]; const expectedProgram=SUBSCRIPTION_PROGRAMS[i]; if(!file)return res.status(400).json({message:`ارفع ملف أكواد ${expectedProgram}.`}); const parsed=await parseSubscriptionCodeSheet(file.buffer,expectedProgram,Number(expectedCounts[expectedProgram])||0); rows.push(...parsed); } if(!rows.length)return res.status(400).json({message:'لم يتم العثور على أكواد.'}); const result=await database.importSubscriptionCodes(req.params.id,rows); res.json({campaign, imported:result.inserted.length, duplicates:result.duplicates.length, ...result, stats:await database.getSubscriptionInventoryStats(req.params.id)}); } catch(error){ if(error instanceof Error && error.message) return res.status(400).json({message:error.message}); next(error);}
+});
+app.get('/api/admin/subscription-campaigns/:id/inventory/export', requireAdmin, requirePermission('subscription-codes'), async (req,res,next)=>{try{const campaign=(await database.listSubscriptionCampaigns()).find(x=>x.id===req.params.id);if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'});const items=await database.getSubscriptionInventory(req.params.id);const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet('أكواد الحملة');const headers=['رقم السجل','نوع المعادلة','الكود','الحالة','المرجع','اسم الطالب','واتساب','رقم ولي الأمر','تليجرام','المشرف','نوع الجروب','رقم التحويل إليه','رقم التحويل منه','وقت التحويل','المدرسة','وقت تسجيل الطلب','وقت تحديث الطلب','وقت استخدام الكود','وقت رفع الكود'];sheet.columns=headers.map(header=>({header,key:header,width:20}));sheet.getColumn(1).width=38;sheet.getColumn(3).width=18;sheet.getColumn(6).width=24;sheet.getColumn(11).width=20;sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF5B43C9'}};for(const item of items)sheet.addRow([item.id,item.program,item.code,item.status==='used'?'مستخدم':item.status==='cancelled'?'ملغي':'متاح',item.referenceCode||'',item.studentName||'',item.studentWhatsapp||'',item.parentWhatsapp||'',item.studentTelegram||'',item.supervisor||'',item.groupType||'',item.paymentRecipient||'',item.transferFrom||'',item.transferAt||'',item.school||'',item.requestCreatedAt||'',item.requestUpdatedAt||'',item.usedAt||'',item.createdAt||'']);sheet.views=[{rightToLeft:true}];res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="subscription-campaign-${req.params.id}-inventory.xlsx"`,'Cache-Control':'private, no-store'});const output=await workbook.xlsx.writeBuffer();res.setHeader('Content-Length',String(output.length));res.send(Buffer.from(output));}catch(error){next(error);}});
+app.get('/api/admin/subscription-campaigns/:id/inventory', requireAdmin, requirePermission('subscription-codes'), async (req,res,next)=>{try{const campaign=(await database.listSubscriptionCampaigns()).find(x=>x.id===req.params.id);if(!campaign)return res.status(404).json({message:'الحملة غير موجودة.'});res.json({campaign,data:await database.getSubscriptionInventory(req.params.id),stats:await database.getSubscriptionInventoryStats(req.params.id),amountSummary:subscriptionAmountSummary(await database.listSubscriptionRequestAmountRows({campaignId:req.params.id}))});}catch(error){next(error);}});
+function subscriptionFilters(query){ return { search:String(query.search||'').trim(), status:String(query.status||'').trim(), program:String(query.program||'').trim(), supervisor:String(query.supervisor||'').trim(), campaignId:String(query.campaignId||'').trim(), groupType:String(query.groupType||'').trim(), from:String(query.from||'').trim(), to:String(query.to||'').trim() }; }
+function normalizeArabicStudentName(value) {
+	return String(value || '').toLocaleLowerCase('ar').normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ؤ]/g, 'و').replace(/[ئ]/g, 'ي').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+function levenshteinRatio(a,b) {
+	if (a === b) return 1; if (!a || !b) return 0; if (a.length > b.length) [a,b] = [b,a];
+	let previous = Array.from({ length: a.length + 1 }, (_, i) => i);
+	for (let j = 1; j <= b.length; j += 1) { const current = [j]; for (let i = 1; i <= a.length; i += 1) current[i] = Math.min(current[i - 1] + 1, previous[i] + 1, previous[i - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); previous = current; }
+	return 1 - previous[a.length] / Math.max(a.length, b.length);
+}
+function studentNameSimilarity(a,b) {
+	const left = normalizeArabicStudentName(a), right = normalizeArabicStudentName(b); if (!left || !right) return 0; if (left === right) return 1;
+	const leftTokens = new Set(left.split(' ')), rightTokens = new Set(right.split(' ')); const overlap = [...leftTokens].filter(token => rightTokens.has(token)).length / Math.max(leftTokens.size, rightTokens.size);
+	const containment = left.length >= 4 && right.length >= 4 && (left.includes(right) || right.includes(left)) ? 0.9 : 0;
+	return Math.max(overlap, containment, levenshteinRatio(left, right));
+}
+function scoreSubscriptionStudentMatch(source, candidate) {
+	if (!source || !candidate) return { score: 0, reasons: [] }; if (source.id === candidate.id) return { score: 1, reasons: ['نفس الطلب'] };
+	const whatsapp = normalizePhone(source.whatsapp) && normalizePhone(source.whatsapp) === normalizePhone(candidate.whatsapp);
+	const telegram = normalizePhone(source.telegram) && normalizePhone(source.telegram) === normalizePhone(candidate.telegram);
+	const parent = normalizePhone(source.parentWhatsapp) && normalizePhone(source.parentWhatsapp) === normalizePhone(candidate.parentWhatsapp);
+	const name = studentNameSimilarity(source.name, candidate.name);
+	const school = normalizeArabicStudentName(source.school) && normalizeArabicStudentName(source.school) === normalizeArabicStudentName(candidate.school);
+	const program = String(source.program || '').trim() === String(candidate.program || '').trim();
+	let score = 0;
+	if (whatsapp) score = 0.72 + name * 0.2 + (program ? 0.05 : 0) + (school ? 0.03 : 0);
+	else if (telegram) score = 0.68 + name * 0.2 + (program ? 0.08 : 0) + (school ? 0.04 : 0);
+	else if (parent) score = 0.5 + name * 0.28 + (program ? 0.13 : 0) + (school ? 0.09 : 0);
+	else if (name >= 0.86 && program && school) score = 0.72 + name * 0.15;
+	else if (name >= 0.9 && program) score = 0.62 + name * 0.12;
+	const reasons = []; if (whatsapp) reasons.push('نفس واتساب الطالب'); if (telegram) reasons.push('نفس التليجرام'); if (parent) reasons.push('نفس رقم ولي الأمر'); if (name >= 0.8) reasons.push(`تشابه الاسم ${Math.round(name * 100)}%`); if (school) reasons.push('نفس المدرسة'); if (program) reasons.push('نفس المعادلة');
+	return { score: Math.min(1, score), reasons };
+}
+function buildSubscriptionStudentHistory(anchor, allRequests) {
+	const byCampaign = new Map();
+	for (const item of allRequests) {
+		if (item.status === 'withdrawn') continue;
+		const match = scoreSubscriptionStudentMatch(anchor, item); if (match.score < 0.68) continue;
+		const previous = byCampaign.get(item.campaignId); if (!previous || match.score > previous.matchScore) byCampaign.set(item.campaignId, { campaignId: item.campaignId, campaignName: item.campaignName, monthLabel: item.monthLabel, requestId: item.id, name: item.name, program: item.program, createdAt: item.createdAt, matchScore: Number(match.score.toFixed(3)), matchReasons: match.reasons });
+	}
+	return [...byCampaign.values()].sort((a,b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+async function buildSubscriptionRenewalAnalysis(previousCampaignIds, currentCampaignId, program = '') {
+	const previousIds = Array.isArray(previousCampaignIds) ? previousCampaignIds : [previousCampaignIds];
+	const [campaigns, allRequests, overrides] = await Promise.all([database.listSubscriptionCampaigns(), database.listSubscriptionRequestsForAnalysis(), database.listSubscriptionRenewalOverrides(currentCampaignId)]);
+	const previous = allRequests.filter(item => previousIds.includes(item.campaignId) && item.status !== 'withdrawn' && (!program || item.program === program));
+	const current = allRequests.filter(item => item.campaignId === currentCampaignId && item.status !== 'withdrawn');
+	const uniquePrevious = [];
+	for (const item of previous) {
+		const existing = uniquePrevious.find(candidate => scoreSubscriptionStudentMatch(candidate, item).score >= 0.86);
+		if (!existing) uniquePrevious.push(item);
+	}
+	const overrideMap = new Map(overrides.map(item => [`${item.requestId}|${currentCampaignId}`, item]));
+	const rows = uniquePrevious.map(item => {
+		const candidates = current.filter(candidate => candidate.id !== item.id).map(candidate => ({ candidate, ...scoreSubscriptionStudentMatch(item, candidate) })).sort((a,b) => b.score - a.score);
+		const best = candidates[0] && candidates[0].score >= 0.55 ? candidates[0] : null;
+		const automaticScore = best ? Number(best.score.toFixed(3)) : 0; const automaticStatus = automaticScore >= 0.86 ? 'renewed_confirmed' : automaticScore >= 0.68 ? 'renewed_likely' : 'not_renewed';
+		const override = overrideMap.get(`${item.id}|${currentCampaignId}`); const score = override ? Number(override.score) : automaticScore; const rawStatus = override?.status || automaticStatus; const renewalStatus = ['not_renewed', 'renewed_likely', 'renewed_confirmed'].includes(rawStatus) ? rawStatus : 'not_renewed';
+		return { previous: item, current: best?.candidate || null, matchScore: score, matchReasons: best?.reasons || [], renewalStatus, renewalLabel: renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد', history: buildSubscriptionStudentHistory(item, allRequests), manualOverride: Boolean(override) };
+	});
+	return { campaigns, data: rows, stats: { previous: rows.length, renewedConfirmed: rows.filter(row => row.renewalStatus === 'renewed_confirmed').length, renewedLikely: rows.filter(row => row.renewalStatus === 'renewed_likely').length, notRenewed: rows.filter(row => row.renewalStatus === 'not_renewed').length } };
+}
+app.get('/api/admin/subscription-renewal-analysis', requireAdmin, requirePermission('subscription-renewal-analysis'), async (req,res,next) => {
+	try { const previousCampaignIds = String(req.query.previousCampaignIds || req.query.previousCampaignId || '').split(',').map(value => value.trim()).filter(Boolean); const currentCampaignId = String(req.query.currentCampaignId || '').trim(); if (!previousCampaignIds.length || !currentCampaignId || previousCampaignIds.includes(currentCampaignId)) return res.status(400).json({ message: 'اختار حملة جديدة وحملة أو أكثر سابقة مختلفة عنها.' }); const result = await buildSubscriptionRenewalAnalysis(previousCampaignIds, currentCampaignId, String(req.query.program || '').trim()); res.json(result); } catch (error) { next(error); }
+});
+app.patch('/api/admin/subscription-renewal-analysis/overrides/:requestId', requireAdmin, requirePermission('subscription-renewal-analysis'), async (req,res,next) => {
+	try { const requestId = String(req.params.requestId || '').trim(); const currentCampaignId = String(req.body?.currentCampaignId || '').trim(); const status = String(req.body?.status || '').trim(); const score = Number(req.body?.score); if (!requestId || !currentCampaignId || !['renewed_confirmed','renewed_likely','not_renewed'].includes(status) || !Number.isFinite(score) || score < 0 || score > 1) return res.status(400).json({ message: 'بيانات تعديل المطابقة غير صحيحة.' }); res.json(await database.upsertSubscriptionRenewalOverride(requestId,currentCampaignId,status,Number(score.toFixed(3)),req.adminUsername || '')); } catch (error) { next(error); }
+});
+function parseSubscriptionAmount(value){ const normalized=String(value??'').trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬،]/g,','); const match=normalized.match(/(\d[\d,\s]*(?:\.\d+)?)/); if(!match)return 0; const amount=Number(match[1].replace(/[\s,]/g,'')); return Number.isFinite(amount)&&amount>0?amount:0; }
+function subscriptionAmountSummary(rows){ const summary=new Map(); for(const row of rows){ const program=String(row.program||'غير محدد').trim()||'غير محدد'; const item=summary.get(program)||{program,totalAmount:0,requestCount:0,amountCount:0}; item.requestCount+=1; const amount=parseSubscriptionAmount(row.adminNote); if(amount){item.totalAmount+=amount;item.amountCount+=1;} summary.set(program,item); } return [...summary.values()].sort((a,b)=>b.totalAmount-a.totalAmount||a.program.localeCompare(b.program,'ar')); }
+app.get('/api/admin/subscription-requests', requireAdmin, requirePermission('subscription-requests'), async (req,res,next)=>{try{const filters=subscriptionFilters(req.query);const page=Math.max(Number.parseInt(req.query.page,10)||1,1);const limit=Math.min(Math.max(Number.parseInt(req.query.limit,10)||20,1),100);const [data,total,campaigns,amountRows]=await Promise.all([database.listSubscriptionRequestsPage(page,limit,filters),database.countSubscriptionRequests(filters),database.listSubscriptionCampaigns(),database.listSubscriptionRequestAmountRows(filters)]);res.json({data,total,pagination:{page,limit,total,pages:Math.max(Math.ceil(total/limit),1)},campaigns,programs:SUBSCRIPTION_PROGRAMS,supervisors:SUBSCRIPTION_SUPERVISORS,amountSummary:subscriptionAmountSummary(amountRows)});}catch(error){next(error);}});
+app.get('/api/admin/subscription-requests/:id', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{if(req.params.id==='export')return next();const item=await database.getSubscriptionRequest(req.params.id);if(!item)return res.status(404).json({message:'طلب الاشتراك غير موجود.'});res.json(item);}catch(error){next(error);}});
+app.patch('/api/admin/subscription-requests/:id', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const allowed=['program','name','whatsapp','telegram','supervisor','groupType','paymentRecipient','transferFrom','transferAt','school','status','issueReason','adminNote'];const changes={};for(const key of allowed)if(req.body?.[key]!==undefined)changes[key]=String(req.body[key]).trim();if(changes.groupType!==undefined&&(changes.groupType.length>120))return res.status(400).json({message:'نوع الجروب غير صحيح.'});if(changes.adminNote !== undefined && changes.adminNote.length > 1000)return res.status(400).json({message:'الملاحظة طويلة جدًا.'});if(changes.status&&!SUBSCRIPTION_STATUSES.includes(changes.status))return res.status(400).json({message:'حالة الطلب غير صحيحة.'});for(const [field,label] of [['whatsapp','رقم واتساب'],['telegram','رقم تليجرام'],['paymentRecipient','رقم التحويل إليه'],['transferFrom','رقم التحويل منه']])if(changes[field]!==undefined&&!/^01\d{9}$/.test(changes[field]))return res.status(400).json({message:`${label} يجب أن يكون رقمًا مصريًا صحيحًا من 11 رقمًا يبدأ بـ 01.`});for(const [field,label] of [['whatsapp','رقم واتساب'],['telegram','رقم تليجرام']])if(changes[field]!==undefined){const duplicate=await database.findSubscriptionRequestByContact(field,changes[field],req.params.id);if(duplicate)return res.status(409).json({message:`${label} مستخدم بالفعل في طلب اشتراك آخر.`});}const item=await database.updateSubscriptionRequest(req.params.id,changes);if(!item)return res.status(404).json({message:'طلب الاشتراك غير موجود.'});await database.createAuditLog({id:crypto.randomUUID(),action:'updated',entityType:'subscription_request',entityId:req.params.id,actor:req.adminUsername||'',ip:req.ip,createdAt:getNowIso()});res.json(item);}catch(error){next(error);}});
+app.delete('/api/admin/subscription-requests/:id', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const deleted=await database.deleteSubscriptionRequest(req.params.id);if(!deleted)return res.status(404).json({message:'طلب الاشتراك غير موجود.'});await database.createAuditLog({id:crypto.randomUUID(),action:'deleted',entityType:'subscription_request',entityId:req.params.id,actor:req.adminUsername||'',ip:req.ip,createdAt:getNowIso()});res.json({success:true});}catch(error){next(error);}});
+app.post('/api/admin/subscription-requests/:id/issue', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const reason=String(req.body?.reason||'').trim();if(reason.length<3||reason.length>1000)return res.status(400).json({message:'اكتب سبب المشكلة.'});const current=await database.getSubscriptionRequest(req.params.id);if(!current)return res.status(404).json({message:'طلب الاشتراك غير موجود.'});if(current.status==='sent'||current.assignedCode)return res.status(409).json({message:'لا يمكن تسجيل مشكلة بعد إرسال كود الاشتراك للطالب.'});const item=await database.updateSubscriptionRequest(req.params.id,{status:'data_issue',issueReason:reason,reviewedAt:getNowIso(),reviewedBy:req.adminUsername||''});res.json(item);}catch(error){next(error);}});
+app.post('/api/admin/subscription-requests/:id/send-code', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const item=await database.issueSubscriptionCode(req.params.id,req.adminUsername||'');await database.createAuditLog({id:crypto.randomUUID(),action:'subscription_code_sent',entityType:'subscription_request',entityId:req.params.id,actor:req.adminUsername||'',ip:req.ip,createdAt:getNowIso()});res.json(item);}catch(error){if(error.code==='SUBSCRIPTION_CODE_EMPTY')return res.status(409).json({message:'لا يوجد كود متاح لهذا النوع في الحملة الحالية.'});if(error.code==='SUBSCRIPTION_REQUEST_NOT_FOUND')return res.status(404).json({message:'طلب الاشتراك غير موجود.'});next(error);}});
+app.post('/api/admin/subscription-requests/:id/withdraw', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const current=await database.getSubscriptionRequest(req.params.id);if(!current)return res.status(404).json({message:'طلب الاشتراك غير موجود.'});if(current.status==='withdrawn')return res.json(current);const item=await database.updateSubscriptionRequest(req.params.id,{status:'withdrawn',issueReason:'تم الانسحاب بنجاح وتم استرداد المبلغ.',reviewedAt:getNowIso(),reviewedBy:req.adminUsername||''});await database.createAuditLog({id:crypto.randomUUID(),action:'subscription_request_withdrawn',entityType:'subscription_request',entityId:req.params.id,actor:req.adminUsername||'',ip:req.ip,createdAt:getNowIso()});res.json(item);}catch(error){next(error);}});
+app.get('/api/admin/subscription-requests/export', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{const filters=subscriptionFilters(req.query);const items=await database.listSubscriptionRequestsPage(1,100000,filters);const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet('طلبات الاشتراك');const headers=['الرقم المرجعي','وقت تسجيل الفورم','الاسم','المدرسة','واتساب','رقم ولي الأمر','تليجرام','المشرف','نوع الجروب','نوع المعادلة','المبلغ','رقم التحويل إليه','رقم التحويل منه','وقت التحويل','الشهر / الحملة','الحالة','الكود','سبب المشكلة','اسم ملف الإيصال','اسم ملف البطاقة'];sheet.columns=headers.map(header=>({header,key:header,width:20}));sheet.getColumn(1).width=14;sheet.getColumn(2).width=20;sheet.getColumn(3).width=24;sheet.getColumn(15).width=24;sheet.getColumn(16).width=18;sheet.getColumn(17).width=24;sheet.getColumn(18).width=24;sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF5B43C9'}};for(const item of items){const receipt=item.documents?.find(document=>document.kind==='payment_receipt');const identity=item.documents?.find(document=>document.kind==='identity_card');sheet.addRow([item.referenceCode,item.createdAt,item.name,item.school,item.whatsapp,item.parentWhatsapp || '',item.telegram,item.supervisor,item.groupType || '',item.program,item.adminNote || '',item.paymentRecipient,item.transferFrom,item.transferAt,item.monthLabel||item.campaignName,item.status,item.assignedCode,item.issueReason,receipt?.originalName||'',identity?.originalName||'']);}sheet.views=[{rightToLeft:true}];res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="subscription-requests-export.xlsx"','Cache-Control':'private, no-store'});const output=await workbook.xlsx.writeBuffer();res.setHeader('Content-Length',String(output.length));res.send(Buffer.from(output));}catch(error){next(error);}});
+app.get('/api/admin/subscription-requests/:id/documents/:kind', requireAdmin, requirePermission('subscription-requests'), async(req,res,next)=>{try{if(!['payment_receipt','identity_card'].includes(req.params.kind))return res.status(400).end();const doc=await database.readSubscriptionDocument(req.params.id,req.params.kind);if(!doc)return res.status(404).end();res.setHeader('Content-Type',doc.mimeType);res.setHeader('Content-Disposition',`inline; filename*=UTF-8''${encodeURIComponent(doc.originalName||doc.kind)}`);res.setHeader('Cache-Control','private, no-store');res.send(doc.data);}catch(error){next(error);}});
+
 app.get('/api/admin/free-codes/settings', requireAdmin, requirePermission('free-codes'), async (_req, res, next) => {
 	try { res.json(await getFreeCodeStatus()); } catch (error) { next(error); }
+});
+
+app.get('/api/admin/free-codes/campaigns', requireAdmin, requirePermission('free-codes'), async (_req, res, next) => {
+	try { res.json({ data: await database.listFreeCodeCampaigns() }); } catch (error) { next(error); }
+});
+
+app.post('/api/admin/free-codes/campaigns', requireAdmin, requirePermission('free-codes'), async (req, res, next) => {
+	try {
+		const name = String(req.body?.name || '').trim();
+		const endsAt = String(req.body?.endsAt || '').trim();
+		const deliveryMethod = req.body?.deliveryMethod === 'automatic' ? 'automatic' : 'whatsapp';
+		const limit = Number.parseInt(req.body?.limit, 10) || 0;
+		if (name.length < 2 || name.length > 160) return res.status(400).json({ message: 'اسم الحملة يجب أن يكون بين حرفين و160 حرفًا.' });
+		if (!endsAt || !Number.isFinite(Date.parse(endsAt))) return res.status(400).json({ message: 'موعد انتهاء الحملة إجباري.' });
+		if (deliveryMethod === 'whatsapp' && (!Number.isInteger(limit) || limit < 1 || limit > 1000000)) return res.status(400).json({ message: 'عدد الطلبات يجب أن يكون من 1 إلى مليون.' });
+		const now = getNowIso();
+		const shouldOpen = req.body?.enabled !== false && (deliveryMethod === 'whatsapp' || req.body?.hasCodes === true);
+		if (shouldOpen) for (const campaign of await database.listFreeCodeCampaigns()) if (campaign.status === 'active' && campaign.enabled) await database.updateFreeCodeCampaign(campaign.id, { status: 'closed', enabled: false });
+		const campaign = await database.createFreeCodeCampaign({ id: crypto.randomUUID(), name, endsAt, limit, deliveryMethod, status: shouldOpen ? 'active' : 'closed', enabled: shouldOpen, createdAt: now });
+		res.status(201).json(campaign);
+	} catch (error) { next(error); }
+});
+
+const freeCodeExcelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+app.post('/api/admin/free-codes/campaigns/:id/codes', requireAdmin, requirePermission('free-codes'), freeCodeExcelUpload.fields([{ name: 'file_0', maxCount: 1 }, { name: 'file_1', maxCount: 1 }, { name: 'file_2', maxCount: 1 }, { name: 'file_3', maxCount: 1 }, { name: 'file', maxCount: 1 }]), async (req, res, next) => {
+	try {
+		const campaign = await database.getFreeCodeCampaign(req.params.id);
+		if (!campaign) return res.status(404).json({ message: 'الحملة غير موجودة.' });
+		if (campaign.deliveryMethod !== 'automatic') return res.status(400).json({ message: 'رفع الأكواد متاح لحملات التسليم التلقائي فقط.' });
+		const files = req.files || {};
+		const programs = ['معادلة هندسة عربي', 'معادلة حاسبات عربي', 'معادلة هندسة لغات', 'معادلة حاسبات لغات'];
+		const rows = [], seen = new Set(), counts = JSON.parse(String(req.body?.counts || '{}'));
+		for (let index = 0; index < programs.length; index += 1) {
+			const uploaded = files[`file_${index}`]?.[0] || (index === 0 ? files.file?.[0] : null);
+			if (!uploaded) return res.status(400).json({ message: `ارفع ملف الأكواد الخاص بـ ${programs[index]}.` });
+			const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(uploaded.buffer);
+			const sheet = workbook.worksheets[0];
+			if (!sheet) return res.status(400).json({ message: `ملف ${programs[index]} لا يحتوي على شيت.` });
+			let branchCount = 0;
+			sheet.eachRow((row, rowNumber) => { if (rowNumber < 3) return; const value = row.getCell(1).value; const code = String(value?.text || value || '').trim(); const normalizedCode = normalizeFreeCode(code); if (!normalizedCode || normalizedCode === 'الكود' || seen.has(`${programs[index]}:${normalizedCode}`)) return; seen.add(`${programs[index]}:${normalizedCode}`); rows.push({ program: programs[index], code, normalizedCode, expiresAt: normalizeFreeCodeExpiry(row.getCell(5).value) }); branchCount += 1; });
+			const expected = Number.parseInt(counts[programs[index]], 10) || 0;
+			if (expected !== branchCount) return res.status(400).json({ message: `عدد الأكواد في ملف ${programs[index]} (${branchCount}) لا يساوي العدد المدخل (${expected}).` });
+		}
+		if (!rows.length) return res.status(400).json({ message: 'لم يتم العثور على أكواد في العمود A.' });
+		const imported = await database.importFreeCodeInventory(campaign.id, rows);
+		const updated = await database.updateFreeCodeCampaign(campaign.id, { status: 'active', enabled: true, limit: imported.total });
+		res.json({ campaign: updated, imported: imported.inserted.length, duplicates: imported.duplicates.length, total: imported.total, inventoryStats: await database.getFreeCodeInventoryStats(campaign.id) });
+	} catch (error) { next(error); }
+});
+
+app.get('/api/admin/free-codes/campaigns/:id/inventory', requireAdmin, requirePermission('free-codes'), async (req, res, next) => {
+	try { const campaign = await database.getFreeCodeCampaign(req.params.id); if (!campaign) return res.status(404).json({ message: 'الحملة غير موجودة.' }); res.json({ campaign, data: await database.getFreeCodeInventory(req.params.id), stats: await database.getFreeCodeInventoryStats(req.params.id) }); } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/free-codes/campaigns/:id', requireAdmin, requirePermission('free-codes'), async (req, res, next) => {
+	try {
+		const current = await database.getFreeCodeCampaign(req.params.id);
+		if (!current) return res.status(404).json({ message: 'الحملة غير موجودة.' });
+		const changes = {};
+		if (req.body?.name !== undefined) { const name = String(req.body.name).trim(); if (name.length < 2 || name.length > 160) return res.status(400).json({ message: 'اسم الحملة غير صحيح.' }); changes.name = name; }
+		if (req.body?.endsAt !== undefined) { const endsAt = String(req.body.endsAt || '').trim(); if (endsAt && !Number.isFinite(Date.parse(endsAt))) return res.status(400).json({ message: 'موعد انتهاء الحملة غير صحيح.' }); changes.endsAt = endsAt; }
+		if (req.body?.limit !== undefined) { const limit = Number.parseInt(req.body.limit, 10); if (!Number.isInteger(limit) || limit < current.claimedCount || limit > 1000000) return res.status(400).json({ message: 'الحد يجب ألا يقل عن عدد المسجلين.' }); changes.limit = limit; }
+		if (req.body?.status !== undefined && ['active', 'completed', 'expired', 'closed'].includes(req.body.status)) changes.status = req.body.status;
+		if (req.body?.enabled !== undefined) changes.enabled = Boolean(req.body.enabled);
+		if (changes.status === 'active' || changes.enabled === true) for (const campaign of await database.listFreeCodeCampaigns()) if (campaign.id !== current.id && campaign.status === 'active' && campaign.enabled) await database.updateFreeCodeCampaign(campaign.id, { status: 'closed', enabled: false });
+		res.json(await database.updateFreeCodeCampaign(current.id, changes));
+	} catch (error) { next(error); }
 });
 
 app.put('/api/admin/free-codes/settings', requireAdmin, requirePermission('free-codes'), async (req, res, next) => {
@@ -1525,7 +2035,9 @@ app.put('/api/admin/free-codes/settings', requireAdmin, requirePermission('free-
 		if (endsAt && !Number.isFinite(Date.parse(endsAt))) return res.status(400).json({ message: 'موعد انتهاء الكاونتر غير صحيح.' });
 		const limit = Math.max(Number.parseInt(req.body?.limit, 10) || 0, 0);
 		if (limit > 1000000) return res.status(400).json({ message: 'عدد الأكواد كبير جدًا.' });
-		await database.setMetadata(FREE_CODE_SETTINGS_KEY, JSON.stringify({ enabled: req.body?.enabled !== false, endsAt, limit }));
+		const active = await database.getActiveFreeCodeCampaign();
+		if (active) await database.updateFreeCodeCampaign(active.id, { enabled: req.body?.enabled !== false, status: req.body?.enabled === false ? 'closed' : 'active', endsAt, limit });
+		else await database.setMetadata(FREE_CODE_SETTINGS_KEY, JSON.stringify({ enabled: req.body?.enabled !== false, endsAt, limit }));
 		res.json(await getFreeCodeStatus());
 	} catch (error) { next(error); }
 });
@@ -1535,6 +2047,7 @@ app.get('/api/admin/free-codes/requests', requireAdmin, requirePermission('free-
 	const program = String(req.query.program || '').trim();
 	const from = String(req.query.from || '').trim();
 	const to = String(req.query.to || '').trim();
+	const campaignId = String(req.query.campaignId || '').trim();
 	if (search.length > 120) return res.status(400).json({ message: 'عبارة البحث طويلة جدًا.' });
 	if (program && !FREE_CODE_PROGRAMS.includes(program)) return res.status(400).json({ message: 'نوع المعادلة غير صحيح.' });
 	if (from && validateFinanceDate(from, 'من تاريخ')) return res.status(400).json({ message: validateFinanceDate(from, 'من تاريخ') });
@@ -1543,7 +2056,7 @@ app.get('/api/admin/free-codes/requests', requireAdmin, requirePermission('free-
 	try {
 		const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
 		const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
-		const filters = { search, program, from, to };
+		const filters = { search, program, from, to, campaignId };
 		const [data, total] = await Promise.all([database.listFreeCodeRequestsPage(page, limit, filters), database.countFreeCodeRequests(filters)]);
 		res.json({ data, total, pagination: { page, limit, total, pages: Math.max(Math.ceil(total / limit), 1) }, status: await getFreeCodeStatus() });
 	} catch (error) { next(error); }
@@ -1631,8 +2144,8 @@ app.post('/api/wheel/claim', rateLimit({ name: 'wheel-claim', windowMs: 15 * 60 
 		'معادلة حاسبات',
 		'معادلة هندسة عربي',
 		'معادلة حاسبات عربي',
-		'معادلة هندسة إنجليزي',
-		'معادلة حاسبات إنجليزي'
+		'معادلة هندسة لغات',
+		'معادلة حاسبات لغات'
 	].includes(program)) {
 		return res.status(400).json({ success: false, message: 'اختار نوع المعادلة.' });
 	}
@@ -1767,6 +2280,29 @@ async function migrateSubscriptionContentOnce() {
 	}
 	await database.setMetadata(migrationKey, getNowIso());
 	console.log('Applied one-time subscription content migration.');
+}
+
+async function migrateSubscriptionPricingGroupsOnce() {
+	const migrationKey = 'subscription-pricing-groups-v1';
+	if (await database.getMetadata(migrationKey)) return;
+
+	const store = await readStore();
+	for (const pageKey of SUBSCRIPTION_PAGE_KEYS) {
+		const entry = store.pages[pageKey];
+		if (!entry?.data?.subscriptionDetails) continue;
+		const data = JSON.parse(JSON.stringify(entry.data));
+		const details = data.subscriptionDetails;
+		if (!Array.isArray(details.pricingGroups) || !details.pricingGroups.length) {
+			const legacyPrice = String(details.review?.price || details.groupA?.price || details.groupB?.price || (pageKey.includes('computers') ? '600' : '800'));
+				details.pricingGroups = [
+					{ key: 'groupA', label: 'جروب A', name: `${details.review?.name || 'اشتراك'} — جروب A`, price: legacyPrice, isActive: true },
+					{ key: 'groupB', label: 'جروب B', name: `${details.review?.name || 'اشتراك'} — جروب B`, price: legacyPrice, isActive: true }
+			];
+		}
+		await database.savePage(pageKey, data, getNowIso());
+	}
+	await database.setMetadata(migrationKey, getNowIso());
+	console.log('Applied subscription pricing groups migration.');
 }
 
 async function migrateLaunchOfferOnce() {
@@ -2135,6 +2671,7 @@ app.use((error, req, res, next) => {
 (async () => {
 	try {
 		await migrateSubscriptionContentOnce();
+		await migrateSubscriptionPricingGroupsOnce();
 		await migrateLaunchOfferOnce();
 		await migrateBatch2027JoinCopyOnce();
 		await migrateFeedbackPageOnce();

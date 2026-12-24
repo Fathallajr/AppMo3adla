@@ -13,10 +13,10 @@
 	overflow: hidden;
 	background: var(--td-paper);
 	color: var(--td-ink);
-	font-family: 'TheYearofHandicrafts', sans-serif;
+	font-family: 'IBM Plex Sans Arabic', sans-serif;
 }
 
-.td-page * { box-sizing: border-box; font-family: 'TheYearofHandicrafts', sans-serif; }
+.td-page * { box-sizing: border-box; font-family: 'IBM Plex Sans Arabic', sans-serif; }
 
 /* Hero */
 .td-hero {

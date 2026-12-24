@@ -45,6 +45,16 @@ export class AdminAuthService {
 			return;
 		}
 
+		const token = localStorage.getItem(this.tokenKey);
+		this.clearLocalSession();
+		if (token) {
+			this.http.post(`${this.apiBase}/auth/logout`, {}, { headers: new HttpHeaders({ Authorization: `Bearer ${token}` }) })
+				.pipe(timeout({ first: 5000 }))
+				.subscribe({ error: () => { /* local logout already completed */ } });
+		}
+	}
+
+	private clearLocalSession(): void {
 		localStorage.removeItem(this.tokenKey);
 		localStorage.removeItem(`${this.tokenKey}-expires`);
 		localStorage.removeItem(this.roleKey);
@@ -118,6 +128,6 @@ export class AdminAuthService {
 
 	canAccessPage(pageKey: string): boolean { return this.getRole() === 'admin' || (this.getRole() === 'leads' && pageKey === 'batch-2027') || this.getPermissions().includes('*') || this.getPermissions().includes(pageKey); }
 
-	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'feedback' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { const permissions = this.getPermissions(); const inheritedFinance = feature === 'finance-application' && (permissions.includes('finance') || permissions.includes('finance:read')); return this.getRole() === 'admin' || (this.getRole() === 'employee' && (feature === 'finance' || feature === 'finance-payroll')) || (this.getRole() === 'leads' && feature === 'leads') || inheritedFinance || permissions.includes(feature) || permissions.includes(`${feature}:read`); }
+	canAccessFeature(feature: 'leads' | 'customers' | 'wheel' | 'free-codes' | 'subscription-requests' | 'subscription-codes' | 'subscription-renewal-analysis' | 'feedback' | 'analytics' | 'finance' | 'finance-payroll' | 'finance-studio' | 'finance-application'): boolean { const permissions = this.getPermissions(); const analyticsAlias = feature === 'analytics' && (permissions.includes('site-analysis') || permissions.includes('site-analysis:read')); const inheritedFinance = feature === 'finance-application' && (permissions.includes('finance') || permissions.includes('finance:read')); const localOwnerSubscriptionAccess = this.getUsername() === 'localadmin' && (feature === 'subscription-requests' || feature === 'subscription-codes' || feature === 'subscription-renewal-analysis'); return this.getRole() === 'admin' || localOwnerSubscriptionAccess || (this.getRole() === 'employee' && (feature === 'finance' || feature === 'finance-payroll')) || (this.getRole() === 'leads' && feature === 'leads') || inheritedFinance || analyticsAlias || permissions.includes(feature) || permissions.includes(`${feature}:read`); }
 	canAccessPermission(permission: string): boolean { return this.getRole() === 'admin' || this.getPermissions().includes('*') || this.getPermissions().includes(permission); }
 }

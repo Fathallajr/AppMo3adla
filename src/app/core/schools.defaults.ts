@@ -5,7 +5,7 @@ export const DEFAULT_SCHOOLS: SchoolItem[] = [
     "name": "ناصر الثانوية الفنية بنات",
     "type": "مدرسة صناعية",
     "category": "مدارس الثانوية الصناعية نظام 3 سنوات",
-    "logo": "/assets/schools/tech-school.png",
+    "logo": "/assets/schools/school-placeholder.svg",
     "programs": [
       "engineering"
     ]
