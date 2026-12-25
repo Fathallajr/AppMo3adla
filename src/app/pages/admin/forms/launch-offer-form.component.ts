@@ -9,6 +9,7 @@ interface LaunchOfferContent {
 	title: string;
 	highlight: string;
 	description: string;
+	countdownLabel: string;
 	expiresAt: string;
 }
 
@@ -36,6 +37,7 @@ interface LaunchOfferContent {
 				</div>
 				<label class="cms-field"><span class="cms-label">الجملة المميزة</span><input class="cms-input" [ngModel]="data.highlight" (ngModelChange)="setValue('highlight', $event)" /></label>
 				<label class="cms-field"><span class="cms-label">الوصف</span><textarea class="cms-textarea" [ngModel]="data.description" (ngModelChange)="setValue('description', $event)"></textarea></label>
+				<label class="cms-field"><span class="cms-label">عنوان الكاونتر</span><input class="cms-input" [ngModel]="data.countdownLabel" (ngModelChange)="setValue('countdownLabel', $event)" placeholder="الوقت المتبقي للحصول على الخصم" /></label>
 			</div>
 
 			<div class="cms-section">
@@ -60,6 +62,7 @@ export class LaunchOfferFormComponent implements OnChanges {
 			title: String(raw.title || ''),
 			highlight: String(raw.highlight || ''),
 			description: String(raw.description || ''),
+			countdownLabel: String(raw.countdownLabel || 'الوقت المتبقي للحصول على الخصم'),
 			expiresAt: String(raw.expiresAt || '')
 		};
 		this.localExpiresAt = this.toLocalDateTime(this.data.expiresAt);

@@ -210,6 +210,7 @@ export const cmsPageDefaults: Record<CmsPageKey, unknown> = {
 		title: 'سجل دلوقتي',
 		highlight: 'هنختار نعمل خصم لـ 200 مشترك!',
 		description: 'سيب بياناتك واحجز أولوية التواصل قبل بداية الدفعة الجديدة.',
+		countdownLabel: 'الوقت المتبقي للحصول على الخصم',
 		expiresAt: '2026-10-08T19:00:00.000Z'
 	},
 	'success-stories': {

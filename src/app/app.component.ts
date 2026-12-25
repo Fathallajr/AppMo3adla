@@ -40,7 +40,8 @@ export class AppComponent implements OnInit, OnDestroy {
 		eyebrow: '',
 		title: '',
 		highlight: '',
-		description: ''
+		description: '',
+		countdownLabel: 'الوقت المتبقي للحصول على الخصم'
 	};
 	showSubscriptionChoices = false;
 	offerSubmitted = false;
@@ -225,7 +226,8 @@ export class AppComponent implements OnInit, OnDestroy {
 					eyebrow: String(state?.eyebrow || ''),
 					title: String(state?.title || ''),
 					highlight: String(state?.highlight || ''),
-					description: String(state?.description || '')
+					description: String(state?.description || ''),
+					countdownLabel: String(state?.countdownLabel || 'الوقت المتبقي للحصول على الخصم')
 				};
 				this.launchOfferExpiresAt = expiresAt;
 				this.startOfferCountdown(this.launchOfferExpiresAt);

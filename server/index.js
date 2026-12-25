@@ -2328,11 +2328,24 @@ async function migrateLaunchOfferOnce() {
 			title: 'سجل دلوقتي',
 			highlight: 'هنختار نعمل خصم لـ 200 مشترك!',
 			description: 'سيب بياناتك واحجز أولوية التواصل قبل بداية الدفعة الجديدة.',
+			countdownLabel: 'الوقت المتبقي للحصول على الخصم',
 			expiresAt: '2026-10-08T19:00:00.000Z'
 		}, getNowIso());
 	}
 	await database.setMetadata(migrationKey, getNowIso());
 	console.log('Initialized launch offer CMS content once.');
+}
+
+async function migrateLaunchOfferCountdownLabelOnce() {
+	const migrationKey = 'launch-offer-countdown-label-v1';
+	if (await database.getMetadata(migrationKey)) return;
+
+	const store = await readStore();
+	const page = store.pages['launch-offer']?.data;
+	if (page && !String(page.countdownLabel || '').trim()) {
+		await database.savePage('launch-offer', { ...page, countdownLabel: 'الوقت المتبقي للحصول على الخصم' }, getNowIso());
+	}
+	await database.setMetadata(migrationKey, getNowIso());
 }
 
 async function migrateBatch2027JoinCopyOnce() {
@@ -2684,6 +2697,7 @@ app.use((error, req, res, next) => {
 		await migrateSubscriptionContentOnce();
 		await migrateSubscriptionPricingGroupsOnce();
 		await migrateLaunchOfferOnce();
+		await migrateLaunchOfferCountdownLabelOnce();
 		await migrateBatch2027JoinCopyOnce();
 		await migrateFeedbackPageOnce();
 		await migrateNewsEquationOnce();
