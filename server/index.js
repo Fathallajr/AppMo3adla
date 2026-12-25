@@ -1947,7 +1947,7 @@ async function buildSubscriptionRenewalAnalysis(previousCampaignIds, currentCamp
 		const best = candidates[0] && candidates[0].score >= 0.55 ? candidates[0] : null;
 		const automaticScore = best ? Number(best.score.toFixed(3)) : 0; const automaticStatus = automaticScore >= 0.86 ? 'renewed_confirmed' : automaticScore >= 0.68 ? 'renewed_likely' : 'not_renewed';
 		const override = overrideMap.get(`${item.id}|${currentCampaignId}`); const score = override ? Number(override.score) : automaticScore; const rawStatus = override?.status || automaticStatus; const renewalStatus = ['not_renewed', 'renewed_likely', 'renewed_confirmed'].includes(rawStatus) ? rawStatus : 'not_renewed';
-		return { previous: item, current: best?.candidate || null, matchScore: score, matchReasons: best?.reasons || [], renewalStatus, renewalLabel: renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد', history: buildSubscriptionStudentHistory(item, allRequests), manualOverride: Boolean(override) };
+		return { previous: item, current: best?.candidate || null, matchScore: score, matchReasons: best?.reasons || [], renewalStatus, renewalLabel: renewalStatus === 'renewed_confirmed' ? 'تم التجديد — مؤكد' : renewalStatus === 'renewed_likely' ? 'تم التجديد — مرجح' : 'لم يجدد', history: [], manualOverride: Boolean(override) };
 	});
 	return { campaigns, data: rows, stats: { previous: rows.length, renewedConfirmed: rows.filter(row => row.renewalStatus === 'renewed_confirmed').length, renewedLikely: rows.filter(row => row.renewalStatus === 'renewed_likely').length, notRenewed: rows.filter(row => row.renewalStatus === 'not_renewed').length } };
 }
