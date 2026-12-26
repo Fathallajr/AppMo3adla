@@ -1617,6 +1617,16 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 		this.refreshView();
 	}
 	closeSubscriptionActionMenu(): void { this.openSubscriptionActionMenuId = null; this.refreshView(); }
+	private toSubscriptionDateTimeLocal(value: string | null | undefined): string {
+		const raw = String(value || '').trim();
+		if (!raw) return '';
+		const localMatch = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(raw);
+		if (localMatch) return `${localMatch[1]}T${localMatch[2]}`;
+		const date = new Date(raw);
+		if (Number.isNaN(date.getTime())) return '';
+		const pad = (part: number) => String(part).padStart(2, '0');
+		return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+	}
 	openSubscriptionEdit(item: SubscriptionRequest): void {
 		this.closeSubscriptionActionMenu();
 		this.subscriptionEditPreviousOverflow = document.body.style.overflow;
@@ -1631,7 +1641,7 @@ export class AdminDashboardPageComponent implements OnInit, OnDestroy {
 			groupType: item.groupType || '',
 			paymentRecipient: item.paymentRecipient || '',
 			transferFrom: item.transferFrom || '',
-			transferAt: item.transferAt || '',
+			transferAt: this.toSubscriptionDateTimeLocal(item.transferAt),
 			school: item.school || ''
 		};
 		this.errorMessage = '';
